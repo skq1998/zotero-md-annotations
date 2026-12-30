@@ -9,11 +9,21 @@ async function run() {
         tags: [{name: '#md'}, {name: 'keep'}]};
     const calls = [], errors = [], controls = {};
     let text, save, close, closed = false, preference;
+    const listeners = {}, timers = new Map();
+    let persisted = annotation.comment, writes = 0;
     const manager = {
+        _unsavedAnnotations: new Map(),
+        _triggerSaving() {
+            assert.equal(this._skipAnnotationSavingDebounce, true);
+            persisted = annotation.comment;
+            this._unsavedAnnotations.clear();
+            writes++;
+        },
         _getAnnotationByID: key => key === annotation.id && annotation,
         updateAnnotations([change]) {
             assert.equal(change.id, 'A');
             Object.assign(annotation, change);
+            this._unsavedAnnotations.set(change.id, annotation);
         }
     };
     const reader = {_item: {id: 10, libraryID: 1, getDisplayTitle: () => 'Document'},
@@ -26,14 +36,19 @@ async function run() {
         Services: {prefs: {getStringPref: () => preference, setStringPref: (_, value) => preference = value}},
         Zotero: {
             Reader: {_readers: [reader], getByTabID: () => active, open: (id, loc) => calls.push([id, loc])},
-            Items: {getByLibraryAndKey: () => ({annotationComment: annotation.comment, hasTag: () => true, hasChanged: () => false})},
+            Items: {getByLibraryAndKey: () => ({annotationComment: persisted, hasTag: () => true, hasChanged: () => false})},
             Promise: {delay: async () => {}}, logError: error => errors.push(error)
         }
     };
     const child = {
         document: {getElementById: id => controls[id] ||= {classList: {toggle() {}}}},
-        addEventListener(name, listener) { if (name === 'close') close = listener; },
-        clearTimeout() {}, setTimeout() {}, confirm: () => false, close: () => closed = true,
+        addEventListener(name, listener) {
+            listeners[name] = listener;
+            if (name === 'close') close = listener;
+        },
+        clearTimeout(id) { timers.delete(id); },
+        setTimeout(fn, delay) { const call = () => fn(); timers.set(call, delay); return call; },
+        confirm: () => false, close: () => closed = true,
         windowState: 0, STATE_NORMAL: 0, innerWidth: 550, innerHeight: 470, screenX: 10, screenY: 40
     };
     const hooks = {ready() {}, mount(doc, host, initial, changed) {
@@ -45,14 +60,47 @@ async function run() {
     context.remember(child);
     assert.match(context.windowFeatures(), /width=550,height=470,left=10,top=40/);
     context.setup(child, reader, 'A', hooks);
+    listeners.unload();
     context.setup(child, reader, 'A', hooks);
     assert.deepEqual(annotation.tags.map(t => t.name), ['#md', 'keep', '#md-note']);
     await controls.locate.onclick();
     await controls.back.onclick();
     assert.deepEqual(structuredClone(calls), [[10, {position: annotation.position}], [20, {dest}]]);
+    const fire = ms => {
+        const callback = [...timers.keys()].find(fn => timers.get(fn) === ms);
+        assert.ok(callback);
+        timers.delete(callback);
+        callback();
+    };
+    save(text = 'idle');
+    assert.equal(writes, 0);
+    fire(500);
+    assert.equal(persisted, 'idle');
+    assert.equal(controls.status.textContent, '已保存');
+    assert.equal(manager._skipAnnotationSavingDebounce, undefined);
+    save(text = 'continuous 1');
+    const deadline = [...timers.keys()].find(fn => timers.get(fn) === 3000);
+    save(text = 'continuous 2');
+    assert.ok(timers.has(deadline));
+    fire(3000);
+    assert.equal(persisted, 'continuous 2');
+    save(text = 'blur');
+    listeners.blur();
+    assert.equal(persisted, 'blur');
+    for (const modifier of ['ctrlKey', 'metaKey']) {
+        save(text = modifier);
+        listeners.keydown({key: 's', [modifier]: true, preventDefault() {}, stopImmediatePropagation() {}});
+        assert.equal(persisted, modifier);
+    }
+    save(text = 'button');
+    controls.save.onclick();
+    assert.equal(persisted, 'button');
+    assert.equal(writes, 6);
+    listeners.blur();
+    assert.equal(writes, 6);
     save(text = 'changed');
     await close({preventDefault() {}});
-    assert.equal(annotation.comment, 'changed');
+    assert.equal(persisted, 'changed');
     assert.ok(closed);
     closed = false;
     annotation.comment = 'external edit';
@@ -63,6 +111,6 @@ async function run() {
     assert.ok(!closed);
     annotation.type = 'highlight';
     assert.throws(() => context.setup(child, reader, 'A', hooks), /Note unavailable/);
-    console.log('Note tags, return destination, geometry, close, conflict and type checks passed');
+    console.log('Note tags, return destination, geometry, autosave, shortcuts, close, conflict and type checks passed');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
