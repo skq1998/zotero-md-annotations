@@ -101,6 +101,13 @@ class View {
     _getPageAnnotations() { return this._annotations.slice(); }
     _getPageLabel() { return 'iii'; }
     _render() {}
+    getViewPoint([x, y]) { return [x, 800 - y]; }
+    _pages = [2].map(pageIndex => Object.assign(Object.create({ native: [],
+        _getViewPoint: ([x, y]) => [x, 800 - y],
+        _pushHighlight(items, {position}) { for (const [a, b, c, d] of position.rects) items.push({kind: 'rect', rect: [a, 800 - d, c, 800 - b]}); },
+        _createRectElement: () => ({style: {}}),
+        _pushSelectedOutlines() {}, _pushRangeGrippers(items, list) { this.native = list; }}), {pageIndex}));
+    _selectedAnnotationIDs = ['A'];
 }
 const view = new View();
 const save = annotation => { saved.push(annotation); return annotation; };
@@ -121,7 +128,7 @@ function draw(from, to) {
     view.updateCursor(view.action);
     listeners.pointermove({at: to});
     if (view.action.triggered) {
-        assert.equal(view._getPageAnnotations(2)[0].type, 'underline');
+        assert.equal(view._getPageAnnotations(2)[0].type, view._tool.type);
         assert.equal(view._getPageAnnotations(1).length, 0);
     }
     listeners.pointerup({at: to});
@@ -149,8 +156,8 @@ assert.equal(saved.pop().type, 'image');
 
 // Without captured text, both ends of a marked passage follow the lines again.
 enabled = false;
-const mark = {id: 'A', type: 'highlight', text: '', position: {pageIndex: 2, rects: expected}};
-const actionOf = (annotation, at = [0, 0]) => view.getSelectedAnnotationAction(annotation, {rects: [[...at, ...at]]});
+const mark = {id: 'A', type: 'underline', text: '', position: {pageIndex: 2, rects: expected}};
+const actionOf = (annotation, at = [0, 0]) => view.getSelectedAnnotationAction(annotation, {pageIndex: 2, rects: [[...at, ...at]]});
 view._annotations = [mark];
 for (const [handle, to, rects] of [
     [[115, 78], [146, 90], [expected[0], [100, band(88)[0], 140, band(88)[1]]]],
@@ -166,12 +173,58 @@ for (const [handle, to, rects] of [
     view.action = null;
 }
 assert.equal(actionOf({...mark, text: 'captured'}).type, 'updateAnnotationRange');
-// A free rectangle keeps the handles of an area.
+// An underlined rectangle keeps the handles of an area.
 const area = {...mark, position: {pageIndex: 2, rects: [[300, 300, 400, 380]]}};
 assert.equal(actionOf(area).type, 'resize');
 assert.equal(actionOf({...area, text: 'captured'}).type, 'updateAnnotationRange');
 
+// A highlight along the lines is one solid region: touching, without gaps.
+enabled = true;
+view._tool.type = 'highlight';
+view._annotations = [];
+const solid = plain(draw([126.5, 102], [113, 78]).position.rects);
+assert.deepEqual(solid, [[125, 96.6, 170, 107.6], [100, 84.6, 170, 96.6], [100, 73.6, 115, 84.6]]);
+assert.deepEqual(plain(ui.regionRects(ui.regionOf(solid))), solid);
+assert.equal(ui.regionOf(expected), null);
+enabled = false;
+
+// Handles of a region.
+const region = {id: 'A', type: 'highlight', text: '', position: {pageIndex: 2, rects: [[300, 300, 400, 380]]}};
+view._annotations = [region];
+function pull(from, to) {
+    view.action = actionOf(region, from);
+    if (!view.action) return null;
+    listeners.pointermove({at: to});
+    listeners.pointerup({at: to});
+    assert.equal(view.action.type, 'resize');
+    region.position = plain(view.action.position);
+    view.action = null;
+    return region.position.rects;
+}
+assert.equal(pull([350, 340], [360, 340]), null);
+assert.deepEqual(pull([401, 340], [451, 345]), [[300, 300, 450, 380]]);
+assert.deepEqual(pull([300, 380], [330, 360]), [[330, 360, 450, 380], [300, 300, 450, 360]]);
+assert.deepEqual(pull([450, 300], [400, 320]), [[330, 360, 450, 380], [300, 320, 450, 360], [300, 300, 400, 320]]);
+// The sides stop at the cuts, and a cut never passes the other one.
+assert.deepEqual(pull([300, 340], [440, 340]), [[330, 360, 450, 380], [327, 320, 450, 360], [327, 300, 400, 320]]);
+assert.deepEqual(pull([330, 360], [340, 200]), [[340, 320, 450, 380], [327, 300, 400, 320]]);
+assert.deepEqual(pull([340, 320], [320, 390]), [[327, 320, 450, 380], [327, 300, 400, 320]]);
+
+// It is painted as one element with its corners cut out, and has six handles.
+const [paper] = view._pages, items = [];
+region.position.rects = [[330, 360, 450, 380], [300, 320, 450, 360], [300, 300, 400, 320]];
+paper._pushHighlight(items, region);
+assert.deepEqual(plain(items), [{kind: 'rect', rect: [300, 420, 450, 500],
+    clip: 'polygon(0% 25%, 20% 25%, 20% 0%, 100% 0%, 100% 75%, 66.667% 75%, 66.667% 100%, 0% 100%)'}]);
+assert.equal(paper._createRectElement(null, items[0]).style.clipPath, items[0].clip);
+items.length = 0;
+paper._pushSelectedOutlines(items, [region]);
+assert.deepEqual([items.filter(i => i.kind === 'circle').length, items.filter(i => i.d?.includes('h8')).length], [2, 4]);
+paper._pushRangeGrippers(items, [region, mark]);
+assert.deepEqual(plain(paper.native.map(a => a.type)), ['underline']);
+
 restore();
+assert.equal(Object.hasOwn(paper, '_pushHighlight'), false);
 assert.deepEqual(listeners, {});
 assert.equal(view.getActionAtPosition, View.prototype.getActionAtPosition);
 assert.equal(view._getPageAnnotations, View.prototype._getPageAnnotations);

@@ -31,25 +31,30 @@ Markdown 小窗和独立窗口共用同一保存策略。输入时正文只在 C
 
 选中一条或多条批注后，右侧原生卡片会按各自的 `#md` 标签显示 Markdown、LaTeX 和 Typst 预览。未启用 MD 的批注保留原文。页码、引文、标签和从批注创建笔记的操作仍由 Zotero 管理。右侧预览只读，不会把渲染内容写入文库。
 
-### 自由涂色
+### 区域高亮
 
-Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状常常不规整。选中阅读器工具栏的高亮或下划线工具，打开旁边的颜色菜单，勾选「自由涂色，不选文字」，然后直接拖动：
+Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状常常不规整。选中阅读器工具栏的高亮工具，打开旁边的颜色菜单，勾选「区域高亮，不选文字」，然后直接拖动：
 
-- **从文字上开始**：逐行涂色，适合标记段落中的几句话。首行从起点涂到行尾，末行涂到终点，各行高度一致、左右对齐，起止位置贴合最近的词边。
-- **从空白处开始**：拖出一个矩形，适合公式和图表。从分式等多层公式上开始时也画矩形。
+- **从文字上开始**：从一句话的开头拖到结尾，得到一整块颜色，行与行之间没有白缝。首行从起点开始，末行到终点为止，起止位置贴合最近的词边。
+- **从空白处开始**：拖出一个矩形，适合公式、图表和扫描版 PDF。从分式等多层公式上开始时也画矩形。
+
+用指针工具选中后可以继续调整：
+
+- 虚线框四边的方形手柄调整整体范围。
+- 开头和结尾的圆形手柄切出首行、末行的缺口，附近有文字时自动对齐行间和词边。矩形的圆形手柄在左上角和右下角，把它拖回角上即可去掉缺口。
 
 其他说明：
 
 - 只保存颜色和位置，不抓取原文。内容写在评论中，或双击侧栏的原文栏自行输入。
-- 用指针工具选中后，逐行的标记可拖动开头和结尾，矩形可拖动四边和四角。
-- 一次只能标记一页中的一栏，跨页或跨栏请分别标记。扫描版 PDF 没有文字位置，只能画矩形。
+- 一次只能标记一页中的一栏，跨页或跨栏请分别标记。
 - 按住 Alt 拖动仍按文字选择。部分 Linux 桌面会用 Alt 拖动窗口，此时可先取消勾选。
-- 保存的是普通的 Zotero 高亮或下划线，可以同步，停用插件后仍能查看。
+- 保存的是普通的 Zotero 高亮，可以同步，停用插件后仍能查看，只是没有这些手柄。
 - 默认关闭，设置保存在本机，只用于 PDF。没有原文的批注无法按原文搜索，导出时也不含摘录。
+- 下划线工具共用此设置，从文字上拖动时逐行画线。
 
 调整高亮范围时，空的原文保持为空，手写了公式的原文也不会被重新抓取的文字覆盖。
 
-To highlight without selecting text, pick the highlight or underline tool, open its color menu, check **Draw freely, without selecting text**, and drag. Starting on text marks the lines up to the pointer; starting on empty space draws a rectangle. Hold Alt to select text as usual.
+To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles, or drag the round handles to cut the first and last line. Hold Alt to select text as usual.
 
 ### 高亮原文中的公式
 

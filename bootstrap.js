@@ -2054,10 +2054,11 @@ var ZoteroMarkdownAnnotations = {
 
 const freeHighlightPref = 'mdAnnotations.freeHighlight';
 function addFreeHighlightItem({reader, append}) {
-    if (reader.type !== 'pdf' || !['highlight', 'underline'].includes(reader._internalReader?._state.tool.type)) return;
+    const tool = reader._internalReader?._state.tool.type;
+    if (reader.type !== 'pdf' || !['highlight', 'underline'].includes(tool)) return;
     const enabled = Boolean(Zotero.Prefs.get(freeHighlightPref));
     append({
-        label: ZoteroMarkdownAnnotations.tr('自由涂色，不选文字'),
+        label: ZoteroMarkdownAnnotations.tr(tool === 'highlight' ? '区域高亮，不选文字' : '自由下划线，不选文字'),
         checked: enabled,
         onCommand: () => Zotero.Prefs.set(freeHighlightPref, !enabled)
     });
