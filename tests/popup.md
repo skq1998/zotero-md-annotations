@@ -1,0 +1,18 @@
+# Zotero 11 PDF 批注弹窗回归测试
+
+1. 在 PDF 中新建批注，将以下内容粘贴为评论并保存。关闭阅读器侧栏，点击批注。
+2. 确认四行公式完整显示，弹窗左右边缘在阅读区域内，底部没有横向滚动条。
+3. 缩窄阅读区域至约 320 像素，确认公式等比缩小。重新加宽后确认公式恢复。
+4. 点击「源码编辑」并选中文字。确认不显示加粗、斜体、上下标浮条，且能够复制。点击「MD 预览」返回。
+5. 拖动弹窗右下角改变大小，确认不会自动复原。切换至另一条短批注，确认弹窗恢复普通宽度。
+
+```latex
+$$
+\begin{aligned}
+c_{a,n}(t)=\Bigg\{&c_{a,n}(0)\left[\cos\left(\frac{\Omega_nt}{2}\right)-\frac{i\Delta}{\Omega_n}\sin\left(\frac{\Omega_nt}{2}\right)\right]\\
+&-\frac{2ig\sqrt{n+1}}{\Omega_n}c_{b,n+1}(0)\sin\left(\frac{\Omega_nt}{2}\right)\Bigg\}e^{i\Delta t/2},\\
+c_{b,n+1}(t)=\Bigg\{&c_{b,n+1}(0)\left[\cos\left(\frac{\Omega_nt}{2}\right)+\frac{i\Delta}{\Omega_n}\sin\left(\frac{\Omega_nt}{2}\right)\right]\\
+&-\frac{2ig\sqrt{n+1}}{\Omega_n}c_{a,n}(0)\sin\left(\frac{\Omega_nt}{2}\right)\Bigg\}e^{-i\Delta t/2},
+\end{aligned}
+$$
+```

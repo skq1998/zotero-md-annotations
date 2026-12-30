@@ -84,6 +84,10 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 
 ## Changelog / 更新日志
 
+### v0.3.1
+- 批注弹窗根据 KaTeX 块公式和 Typst 图片的实际宽度自动展开。阅读器空间不足时等比缩放，支持手动拖动右下角调整大小。
+- 在带有「MD 预览」按钮的批注编辑器中隐藏选中文字时出现的富文本格式工具栏，保留文本选择和复制粘贴。
+
 ### v0.3.0
 - 支持从 Typst Universe 按需下载指定版本及其依赖，缓存到 Zotero 配置文件夹，支持关闭联网。
 - 新增包清单校验、损坏缓存重新下载和依赖回归测试。

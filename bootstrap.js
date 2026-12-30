@@ -77,6 +77,53 @@ async function resolvePackage(spec, win, refresh) {
     }};
 }
 
+// Zotero positions popups with transform. Use a separate translate so its anchor stays intact.
+function fitFormulaPopup(view) {
+    const popup = view._mdPopupContainer;
+    if (!popup?.parentElement || !view.isConnected || !view.clientWidth) return;
+    const pane = popup.parentElement;
+    view._mdPaneSize = pane.clientWidth + '/' + pane.clientHeight;
+    const formulas = [...view.querySelectorAll('.katex-display > .katex, .md-typst img')];
+    if (!formulas.length || view.style.width || view.style.height) {
+        popup.classList.remove('md-auto-popup');
+        for (const formula of formulas) formula.style.zoom = '';
+        return;
+    }
+
+    // Measure unscaled content, including padding outside the math scroll container.
+    popup.classList.remove('md-auto-popup');
+    view.style.removeProperty('--md-height');
+    for (const formula of formulas) formula.style.zoom = '';
+    const original = popup.getBoundingClientRect();
+    const bounds = pane.getBoundingClientRect();
+    const gutter = 10;
+    const sizes = formulas.map(formula => ({
+        formula, width: formula.getBoundingClientRect().width,
+        available: formula.parentElement.clientWidth
+    }));
+    const extra = Math.max(0, ...sizes.map(s => s.width - s.available + 4));
+    const width = Math.min(Math.ceil(original.width + extra), bounds.width - 2 * gutter);
+    if (width <= 0) return;
+    popup.style.setProperty('--md-width', width + 'px');
+    popup.style.setProperty('--md-offset', '0px 0px');
+    popup.classList.add('md-auto-popup');
+    const chrome = popup.offsetHeight - view.offsetHeight;
+    view.style.setProperty('--md-height', Math.max(48, bounds.height - chrome - 2 * gutter) + 'px');
+    for (const { formula, width } of sizes) {
+        const available = formula.parentElement.clientWidth - 4;
+        if (width > available && available > 0) formula.style.zoom = String(available / width);
+    }
+
+    const rect = popup.getBoundingClientRect();
+    const center = popup.matches('.page-popup-top-center, .page-popup-bottom-center');
+    const dx = center ? (original.width - rect.width) / 2 :
+        popup.matches('.page-popup-left-center') ? original.width - rect.width : 0;
+    const clamp = (delta, min, max) => Math.max(min, Math.min(delta, max));
+    const x = clamp(dx, bounds.left + gutter - rect.left, bounds.right - gutter - rect.right);
+    const y = clamp(0, bounds.top + gutter - rect.top, bounds.bottom - gutter - rect.bottom);
+    popup.style.setProperty('--md-offset', x + 'px ' + y + 'px');
+}
+
 // Keep Markdown synchronous. Replace only the original placeholder when compilation finishes.
 function setupTypst(md, win) {
     const rules = md.renderer.rules;
@@ -112,7 +159,11 @@ function setupTypst(md, win) {
                 // Load as an inert image. Never insert SVG markup in the privileged document.
                 const image = node.ownerDocument.createElementNS('http://www.w3.org/1999/xhtml', 'img');
                 image.alt = source;
-                image.onload = () => node.replaceChildren(image);
+                image.onload = () => {
+                    node.replaceChildren(image);
+                    const view = node.closest('.md-in-popup');
+                    if (view) fitFormulaPopup(view);
+                };
                 image.onerror = () => { node.title = 'Typst: SVG load failed'; };
                 image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
             } else {
@@ -407,6 +458,10 @@ var ZoteroMarkdownAnnotations = {
                 }
                 annotation-row .my-markdown-rendered-view p, .annotation-row .my-markdown-rendered-view p, .my-markdown-rendered-view.md-in-library-sidebar p { margin: 0.3em 0 !important; }
                 annotation-row .my-markdown-rendered-view ol, annotation-row .my-markdown-rendered-view ul, .annotation-row .my-markdown-rendered-view ol, .annotation-row .my-markdown-rendered-view ul, .my-markdown-rendered-view.md-in-library-sidebar ol, .my-markdown-rendered-view.md-in-library-sidebar ul { margin: 0.3em 0 !important; padding-left: 14px !important; }
+                .comment .editor:has(> .md-toggle-btn) > .editor-toolbar { display: none !important; }
+                .md-in-popup .katex-display > .katex { width: max-content; margin-inline: auto; }
+                .md-auto-popup { width: var(--md-width) !important; max-width: none !important; min-width: 0 !important; translate: var(--md-offset); }
+                .md-auto-popup .my-markdown-rendered-view.md-in-popup { max-height: var(--md-height, 380px) !important; }
                 .my-markdown-rendered-view.md-in-popup { resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
                 [contenteditable].md-in-popup { resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
                 
@@ -637,6 +692,18 @@ var ZoteroMarkdownAnnotations = {
             function renderInto(element, text) {
                 setSafeHTML(element, md.render(text), element.ownerDocument, win);
                 typst.render(element);
+                const view = element.parentElement;
+                if (view?.classList.contains('md-in-popup')) {
+                    view._mdFitObserver?.disconnect();
+                    const frame = view.ownerDocument.defaultView;
+                    const observer = new frame.ResizeObserver(() => fitFormulaPopup(view));
+                    view._mdFitObserver = observer;
+                    observer.observe(view);
+                    for (const part of view.querySelectorAll('.katex-display > .katex, .md-typst')) {
+                        observer.observe(part);
+                    }
+                    frame.requestAnimationFrame(() => fitFormulaPopup(view));
+                }
             }
 
             let timerId = win.setInterval(() => {
@@ -702,6 +769,12 @@ var ZoteroMarkdownAnnotations = {
                                 let toggleBtn = node.parentNode ? node.parentNode.querySelector(':scope > .md-toggle-btn') : null;
 
                                 if (renderedDiv) {
+                                    if (inPopup && renderedDiv._mdPaneSize) {
+                                        const pane = renderedDiv._mdPopupContainer?.parentElement;
+                                        if (pane && renderedDiv._mdPaneSize !== pane.clientWidth + '/' + pane.clientHeight) {
+                                            fitFormulaPopup(renderedDiv);
+                                        }
+                                    }
                                     let currentAnnoId = node.id || '';
                                     let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
                                     let rawHTML = node.innerHTML || '';
@@ -854,6 +927,7 @@ var ZoteroMarkdownAnnotations = {
                                             if (e.clientX > rect.right - 25 && e.clientY > rect.bottom - 25) {
                                                 let currentW = elem.offsetWidth;
                                                 let currentH = elem.offsetHeight;
+                                                p?.classList.remove('md-auto-popup');
                                                 if (!elem.style.width && currentW) {
                                                     elem.style.width = currentW + 'px';
                                                     otherElem.style.width = currentW + 'px';
@@ -1109,6 +1183,8 @@ function onMainWindowUnload({ window: win }) {
                     try { e._mdMutationObserver.disconnect(); } catch(err) {}
                     delete e._mdMutationObserver;
                 }
+                e._mdFitObserver?.disconnect();
+                e._mdPopupContainer?.classList.remove('md-auto-popup');
                 e.remove();
             });
             doc.querySelectorAll('.md-toggle-btn').forEach(e => e.remove());
