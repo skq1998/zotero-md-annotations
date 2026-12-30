@@ -2064,6 +2064,27 @@ function addFreeHighlightItem({reader, append}) {
     });
 }
 
+let releaseNotes;
+function connectNotes(rootURI) {
+    const scope = {};
+    for (const file of ['annotation-ui.js', 'note-math.js']) Services.scriptloader.loadSubScript(rootURI + 'lib/' + file, scope);
+    let converter;
+    const load = () => {
+        const sandbox = new Cu.Sandbox(Services.scriptSecurityManager.createNullPrincipal({}), {wantXrays: false});
+        const run = file => Services.scriptloader.loadSubScript(rootURI + 'lib/' + file, sandbox);
+        sandbox.self = sandbox.window = sandbox;
+        sandbox.importScripts = Cu.exportFunction((...files) => files.forEach(run), sandbox);
+        ['markdown-worker.js', 'tex2typst.min.js', 'note-html.js'].forEach(run);
+        return sandbox;
+    };
+    releaseNotes = scope.installNoteMath(Zotero.EditorInstanceUtilities, {
+        convert: text => String((converter ||= load()).noteHTML(text)),
+        quoteMarkdown: scope.quoteMarkdown,
+        parseHTML: html => new DOMParser().parseFromString(html, 'text/html'),
+        onError: e => logToFile('Note conversion: ' + e.message)
+    });
+}
+
 function install(data, reason) {}
 function uninstall(data, reason) {}
 function startup(data, reason) {
@@ -2071,6 +2092,7 @@ function startup(data, reason) {
     ZoteroMarkdownAnnotations.version = data.version;
     mountTypst(data.rootURI);
     Zotero.Reader.registerEventListener('createColorContextMenu', addFreeHighlightItem, data.id);
+    connectNotes(data.rootURI);
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });
     }
@@ -2083,6 +2105,7 @@ function shutdown(data, reason) {
         onMainWindowUnload({ window });
     }
     Zotero.Reader.unregisterEventListener('createColorContextMenu', addFreeHighlightItem);
+    releaseNotes?.();
     mountTypst(null);
 }
 function cleanDocument(doc) {

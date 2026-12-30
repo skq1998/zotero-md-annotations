@@ -66,6 +66,17 @@ PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅�
 
 To render formulas in highlighted text, enable MD, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
 
+### 拖到 Zotero 笔记
+
+把启用了 MD 的批注拖到 Zotero 笔记中，或用「添加到笔记」「从批注创建笔记」，评论中的 Markdown 和公式会转换为笔记自带的格式，直接显示渲染结果。
+
+- `$…$` 和 `$$…$$` 成为 Zotero 笔记的公式，点击即可编辑。标题、列表、粗体、表格等也会保留格式。
+- 笔记只支持 LaTeX。`` `typst: …` `` 和只含一条公式的 Typst 代码块会自动改写为 LaTeX，无法改写的保留源码。
+- 高亮原文中写有公式时也会转换。Zotero 不允许引文中夹有公式，这样的引文会成为普通文字，仍可从后面的引用跳到该页。
+- 转换只发生在加入笔记时。笔记和批注此后互不影响，停用插件后笔记中的公式仍会显示。已经在笔记中的源码不会改变。
+
+Annotations with MD enabled turn into formatted text and native formulas when added to a Zotero note. Typst formulas are rewritten as LaTeX where possible.
+
 ### PDF 批注独立窗口
 
 单击 PDF 批注打开小弹窗。双击可编辑的批注，或点击小弹窗中的 **四角放大图标**，即可在独立窗口编辑该批注的评论。独立窗口只编辑评论，不改动高亮和下划线的摘录。同一条批注再次双击会聚焦已有窗口。可以切换 PDF 标签页，把窗口拖到另一块屏幕，或用系统分屏。
