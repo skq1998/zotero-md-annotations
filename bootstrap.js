@@ -1201,6 +1201,7 @@ var ZoteroMarkdownAnnotations = {
                 notify(event, type, ids) {
                     if (type === 'tab' && event === 'select') {
                         for (const editing of live.values()) editing.flush?.();
+                        for (const panel of panels.values()) panel.save();
                         win.setTimeout(attachTitles, 0);
                     }
                     if (type === 'item-tag') {
@@ -1252,6 +1253,9 @@ var ZoteroMarkdownAnnotations = {
                 if (event.type === 'pageshow') {
                     if (doc.URL?.startsWith('resource://zotero/reader/reader.html')) watch(doc);
                 } else if (documents.has(doc)) {
+                    for (const panel of panels.values()) {
+                        if (panel.doc === doc) panel.dispose();
+                    }
                     documents.get(doc).unload();
                     cleanDocument(doc);
                 }
@@ -1365,6 +1369,7 @@ var ZoteroMarkdownAnnotations = {
             }
             // Detached notes share the worker queues, but never depend on the popup DOM.
             const notes = new Map();
+            const panels = new Map();
             function editablePDFAnnotation(reader, key) {
                 if (reader?.type !== 'pdf') return;
                 const manager = reader._internalReader?._annotationManager;
@@ -1377,7 +1382,7 @@ var ZoteroMarkdownAnnotations = {
                 const annotation = editablePDFAnnotation(reader, node.id);
                 if (annotation) return {reader, annotation};
             }
-            function openNoteWindow(reader, annotation, view) {
+            function openNoteWindow(reader, annotation, view, docked = false) {
                 for (const editing of live.values()) {
                     if (editing.reader === reader && editing.id === annotation.id && !editing.flush()) return;
                 }
@@ -1398,9 +1403,21 @@ var ZoteroMarkdownAnnotations = {
                     }, 32);
                 };
                 const id = reader.itemID + ':' + annotation.id;
+                const previous = panels.get(reader);
+                // Only replace the pane for another double-click or to pop out its own note.
+                if (previous && (docked ? previous.id !== id : previous.id === id)) {
+                    previous.requestClose(() => {
+                        const next = editablePDFAnnotation(reader, annotation.id);
+                        if (next && !disposed && reader._window === win && !reader._isTabClosed) {
+                            openNoteWindow(reader, next, view, docked);
+                        }
+                    });
+                    return;
+                }
                 const existing = notes.get(id);
                 if (existing && !Cu.isDeadWrapper(existing) && !existing.closed) {
                     existing.focus();
+                    existing.document.querySelector(".cm-content")?.focus();
                     closePopup();
                     return;
                 }
@@ -1408,7 +1425,17 @@ var ZoteroMarkdownAnnotations = {
                 Services.scriptloader.loadSubScript(rootURI + 'lib/strings.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/diagnostics.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
+                let panel;
+                if (docked) {
+                    Services.scriptloader.loadSubScript(rootURI + 'lib/split-pane.js', api);
+                    panel = api.createSplit(reader);
+                    panel.id = id;
+                    panel.doc = reader._iframe.contentDocument;
+                    panels.set(reader, panel);
+                }
                 const child = api.openNote(reader, annotation, {
+                    panel,
+                    detach: () => openNoteWindow(reader, annotation, view),
                     url: 'resource://' + typstHost + '/note.xhtml',
                     diagnostics: (child, host, mode) => api.createDiagnostics(child, host, mode, {
                         plugin: ZoteroMarkdownAnnotations.version, zotero: Zotero.version, os: Services.appinfo.OS
@@ -1428,9 +1455,16 @@ var ZoteroMarkdownAnnotations = {
                     },
                     renderQuote: (element, source) => renderInto(element, source, element, true),
                     ready: closePopup,
-                    release: () => { if (notes.get(id) === child) notes.delete(id); }
+                    release: () => {
+                        if (notes.get(id) === child) notes.delete(id);
+                        if (panel && panels.get(reader) === panel) {
+                            panels.delete(reader);
+                            panel.remove();
+                        }
+                    }
                 });
                 notes.set(id, child);
+                if (panel) panel.onTabClose(reader);
             }
             // PDF annotations are painted on a canvas. Hit-test only on the browser's
             // double-click event, leaving single clicks and native selection untouched.
@@ -1454,7 +1488,7 @@ var ZoteroMarkdownAnnotations = {
                     if (!annotation) return;
                     event.preventDefault();
                     event.stopPropagation();
-                    openNoteWindow(reader, annotation, view);
+                    openNoteWindow(reader, annotation, view, true);
                 }
                 function attach(frame) {
                     if (frame.matches?.('iframe[src$="pdf/web/viewer.html"]')) {
@@ -1896,6 +1930,13 @@ var ZoteroMarkdownAnnotations = {
 
                         if (mode) {
                             function edit(hint) {
+                                const context = noteContext(node);
+                                const panel = context && panels.get(context.reader);
+                                if (panel && panel.id === context.reader.itemID + ':' + node.id) {
+                                    panel.frame.contentWindow.focus();
+                                    panel.frame.contentDocument.querySelector('.cm-content')?.focus();
+                                    return;
+                                }
                                 if (node.getAttribute('contenteditable') === 'false') return;
                                 if (!live.has(node)) {
                                     mode.innerText = tr('源码');
@@ -2004,6 +2045,7 @@ var ZoteroMarkdownAnnotations = {
                 disposed = true;
                 for (const detach of titleViews.values()) detach();
                 titleViews.clear();
+                for (const panel of panels.values()) panel.dispose();
                 for (const child of notes.values()) if (!Cu.isDeadWrapper(child)) child.close();
                 notes.clear();
                 Zotero.Notifier.unregisterObserver(listener);

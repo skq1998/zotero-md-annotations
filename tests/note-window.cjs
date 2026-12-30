@@ -186,6 +186,23 @@ async function run() {
     listeners.unload();
     assert.equal(persisted, 'unload draft');
     assert.equal(timers.size, 0);
+    let removed = false, switched = false;
+    const panel = {dispose() { removed = true; }};
+    context.setup(child, reader, 'A', {...hooks, panel, mount(...args) {
+        return {...hooks.mount(...args), flushInput() {}};
+    }});
+    edit('split draft');
+    annotation.comment = 'remote';
+    await panel.requestClose(() => { switched = true; });
+    assert.ok(!removed && !switched && !controls.closeWarning.hidden);
+    controls.keepEditing.onclick();
+    assert.equal(text, 'split draft');
+    assert.ok(errors.pop().message.includes('changed elsewhere'));
+    annotation.comment = persisted;
+    await panel.requestClose(() => { switched = true; });
+    assert.ok(removed && switched);
+    assert.equal(persisted, 'split draft');
+    listeners.unload();
     for (const tags of [[], [{name: '#md-note'}]]) {
         annotation.tags = tags;
         persisted = annotation.comment = '';

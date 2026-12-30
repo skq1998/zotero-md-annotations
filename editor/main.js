@@ -114,6 +114,8 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             }
             view.focus();
         },
+        // The tab can be removed before the DOM observer receives the final edit.
+        flushInput() { view.observer.forceFlush(); },
         text() {
             // Save verification may poll the same immutable document several times.
             if (snapshot !== view.state.doc) {

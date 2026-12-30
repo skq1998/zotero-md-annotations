@@ -1,6 +1,6 @@
 # Zotero Markdown Annotations
 
-## v1.0.0 · Zotero 11.x only
+## v1.1.0-beta.1 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用 Zotero 原生文本编辑和显示。带有原生标签 `#md` 的批注自动使用 Markdown 模式。
 
@@ -8,7 +8,7 @@
 
 界面跟随 Zotero 的语言设置，中文环境显示中文，其他语言显示英文。
 
-The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Click **MD** on an annotation to enable Markdown, switch between **Preview** and **Source**, and double-click an annotation to edit it in a separate window.
+The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Click **MD** on an annotation to enable Markdown, switch between **Preview** and **Source**, and double-click an annotation to edit alongside the PDF. Use the pop-out arrow to open a separate window.
 
 ### PDF 弹窗编辑
 
@@ -23,7 +23,7 @@ The interface follows Zotero's language: Chinese for Chinese locales, English fo
 
 ### 草稿和保存
 
-Markdown 小窗和独立窗口共用同一保存策略。输入时正文只在 CodeMirror 内存中更新，停笔约 2 秒或持续输入约 10 秒后提交。切回 PDF、切换批注、退出编辑、打开独立窗口或按 **Ctrl+S**（macOS 用 **⌘S**）会立即提交当前修改。保存前，文库仍显示上次提交的内容，程序崩溃可能导致内存中的修改丢失。
+Markdown 小窗、分栏和独立窗口共用同一保存策略。输入时正文只在 CodeMirror 内存中更新，停笔约 2 秒或持续输入约 10 秒后提交。切回 PDF、切换批注、退出编辑、打开独立窗口或按 **Ctrl+S**（macOS 用 **⌘S**）会立即提交当前修改。保存前，文库仍显示上次提交的内容，程序崩溃可能导致内存中的修改丢失。
 
 ### 文库列表和右侧预览
 
@@ -41,9 +41,13 @@ PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅�
 
 To render formulas in highlighted text, enable MD, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
 
-### PDF 批注独立窗口
+### PDF 分栏和独立窗口
 
-单击 PDF 批注打开小弹窗。双击可编辑的批注，或点击小弹窗中的 **四角放大图标**，即可在独立窗口编辑该批注的评论。独立窗口只编辑评论，不改动高亮和下划线的摘录。同一条批注再次双击会聚焦已有窗口。可以切换 PDF 标签页，把窗口拖到另一块屏幕，或用系统分屏。
+单击批注打开小窗，双击可编辑批注打开右侧编辑栏。阅读与笔记各自滚动。单击另一条批注可以对照阅读，双击另一条则在保存当前笔记后切换。每个 PDF 标签页有自己的分栏。
+
+拖动分隔线调整宽度，或聚焦分隔线后按左右方向键微调。双击分隔线恢复默认 40%。宽度比例保存在本机，不随文库同步。窄窗口会限制可用宽度。
+
+点击分栏右上角的 ↗ 可将当前笔记移到独立窗口，点击 × 收起分栏。小窗的四角图标仍可直接打开独立窗口。将 PDF 标签页移动到其他窗口时分栏会收起，可再次双击打开。
 
 - 点击独立窗口右上方的 **MD** 切换普通文本和 Markdown。按钮高亮表示已开启，旁边的「源码」只切换显示方式。切换 MD 会一起保存当前草稿和标签，保留光标与撤销历史。关闭 MD 会移除 `#md`，保留 `#md-note` 和其他标签。
 - 无需提前打开 MD。没有 `#md` 时，独立窗口可直接输入并保存普通文本，保留原标签，不启用公式渲染。
@@ -66,7 +70,7 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 
 ### 本机性能诊断
 
-1. 双击 PDF 批注打开独立窗口，在右上角「⋯」菜单中点「开启诊断」。默认关闭，只记录这个窗口。
+1. 双击 PDF 批注打开分栏，在右上角「⋯」菜单中点「开启诊断」。默认关闭，只记录这个窗口。
 2. 正常编辑一两分钟。建议试试中文输入、公式、停笔自动保存，再切到「源码」输入一段。切回 PDF 时暂停长帧统计。
 3. 点「导出 JSON」自动停止并选择保存位置。也可以先点「停止诊断」再导出。取消保存后可以重试。重新诊断或关闭窗口会清空上次记录，请先导出。
 
