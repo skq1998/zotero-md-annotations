@@ -71,7 +71,7 @@ To render formulas in highlighted text, enable MD, double-click the text in the 
 把启用了 MD 的批注拖到 Zotero 笔记中，或用「添加到笔记」「从批注创建笔记」，评论中的 Markdown 和公式会转换为笔记自带的格式，直接显示渲染结果。
 
 - `$…$` 和 `$$…$$` 成为 Zotero 笔记的公式，点击即可编辑。标题、列表、粗体、表格等也会保留格式。
-- 笔记只支持 LaTeX。`` `typst: …` `` 和只含一条公式的 Typst 代码块会自动改写为 LaTeX，无法改写的保留源码。
+- 笔记只支持 LaTeX。`` `typst: …` `` 和只含一条公式的 Typst 代码块会自动改写为 LaTeX，无法改写的保留源码。使用 physica、CeTZ 等包（`#import`）或 `#` 代码的 Typst 内容不会改写。
 - 高亮原文中写有公式时也会转换。Zotero 不允许引文中夹有公式，这样的引文会成为普通文字，仍可从后面的引用跳到该页。
 - 转换只发生在加入笔记时。笔记和批注此后互不影响，停用插件后笔记中的公式仍会显示。已经在笔记中的源码不会改变。
 

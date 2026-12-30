@@ -18,6 +18,8 @@ for (const [source, expected] of [
     ['```typst\n$ sum_(i=1)^n i $\n```', '<pre class="math">$$\\sum_{i = 1}^n i$$</pre>'],
     // Formulas without an equivalent and whole documents stay as they are.
     ['`typst: dv(f, x)`', '<p><code>typst: dv(f, x)</code></p>'],
+    ['`typst: #sym.alpha`', '<p><code>typst: #sym.alpha</code></p>'],
+    ['```typst\n#import "@preview/physica:0.9.5": *\n$ dv(f, x) $\n```', '<pre>#import &quot;@preview/physica:0.9.5&quot;: *\n$ dv(f, x) $</pre>'],
     ['```typst\n#set text(red)\n$ x $\n```', '<pre>#set text(red)\n$ x $</pre>'],
     ['```\n<a>\n```', '<pre>&lt;a&gt;</pre>'],
     ['![a](https://example.org/a.png)', '<p>![a](https://example.org/a.png)</p>'],
