@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Zotero Markdown Annotations (Performance Beta)",
-  "version": "1.0.0-beta.11",
+  "version": "1.0.0-beta.12",
   "description": "Render Markdown, KaTeX and Typst with package caching within Zotero PDF annotation comments.",
   "author": "Zhoas & Gemini",
   "homepage_url": "https://github.com/skq1998/zotero-md-annotations",

@@ -1,0 +1,36 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const root = process.argv[2] || path.join(__dirname, '..');
+const ui = {logToFile: assert.fail};
+vm.runInNewContext(fs.readFileSync(path.join(root, 'lib/annotation-ui.js'), 'utf8'), ui);
+const {noteTitle, installNoteTitles} = ui;
+assert.equal(noteTitle('## **量子光学** 与光场\n正文'), '量子光学 与光场');
+assert.equal(noteTitle('intro\n~~~typst\n# ignore\n~~~\n### [Title](url) ###'), 'Title');
+assert.equal(noteTitle('$$\n# ignored\n$$\n\nText\nMore'), 'Text');
+assert.equal(noteTitle('  \nC# and #tags\nBody'), 'C# and #tags');
+assert.equal(noteTitle('$$ x $$'), '');
+const source = '## One\nTwo';
+const item = {annotationType: 'note', annotationPageLabel: 'iv', annotationComment: source,
+    isAnnotation: () => true, hasTag: name => name === '#md-note'};
+const tree = {
+    getRow: () => ({ref: item}),
+    _renderCell() {
+        const label = {textContent: source, appendChild(el) { this.textContent += el.textContent; }};
+        return {querySelector: () => label, ownerDocument: {createElementNS: () => ({style: {}})}};
+    }
+};
+const title = () => tree._renderCell(0, source, {dataKey: 'title'}, true).querySelector().textContent;
+const restore = installNoteTitles(tree, s => s);
+assert.equal(title().replace(/ +/g, ' '), 'One · p. iv');
+assert.equal(item.annotationComment, source);
+item.annotationType = 'highlight';
+assert.equal(title(), source);
+item.annotationType = 'note';
+item.hasTag = () => false;
+assert.equal(title(), source);
+restore();
+item.hasTag = () => true;
+assert.equal(title(), source);
+console.log('Library titles, tags, native rows and cleanup passed');

@@ -56,7 +56,9 @@ async function run() {
         edit = value => { text = value; changed(); };
         return {focus() {}, text: () => text};
     }};
-    vm.runInNewContext(fs.readFileSync(path.join(root, 'lib/note-window.js'), 'utf8'), context);
+    for (const script of ['annotation-ui.js', 'note-window.js']) {
+        vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', script), 'utf8'), context);
+    }
     context.remember(child);
     assert.match(context.windowFeatures(), /width=550,height=470,left=10,top=40/);
     context.setup(child, reader, 'A', hooks);

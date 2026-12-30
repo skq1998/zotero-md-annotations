@@ -305,6 +305,8 @@ var ZoteroMarkdownAnnotations = {
         if (!win?.document || this.windows.has(win)) return;
         try {
             const rootURI = this.rootURI;
+            const ui = {logToFile};
+            Services.scriptloader.loadSubScript(rootURI + 'lib/annotation-ui.js', ui);
             function ensureFonts(doc) {
                 if (doc.katexFontsLoaded) return;
                 if (!win.loadKaTeXFonts) {
@@ -456,6 +458,8 @@ var ZoteroMarkdownAnnotations = {
                 .md-tools .md-choice[aria-pressed="true"] {
                     background: #3269c8; border-color: #3269c8; color: white;
                 }
+                .md-tools .md-save-state { font-size: 11px; opacity: .8; }
+                .md-tools .md-save-state:empty { display: none; }
                 .md-tools .md-mode { order: 2; }
                 .md-tools .md-detach { order: 4; width: 24px; padding: 0; font-size: 16px; }
                 .md-tools .md-toggle-btn:not(.md-mode):not(.md-detach) { order: 3; }
@@ -795,6 +799,7 @@ var ZoteroMarkdownAnnotations = {
                 const state = live.get(node);
                 if (!state) return;
                 live.delete(node);
+                state.finish?.();
                 state.editor.destroy();
                 state.host.remove();
             }
@@ -822,15 +827,73 @@ var ZoteroMarkdownAnnotations = {
                 node.style.display = 'none';
                 try {
                     state.cm ||= loadEditor(frame);
-                    const save = () => {
-                        if (disposed || !node.isConnected || id !== node.id || !live.has(node)) return;
-                        // Zotero reads the native field on input and owns persistence and synchronization.
-                        node.innerText = editor.text();
-                        node.dispatchEvent(new frame.InputEvent('input', {bubbles: true, inputType: 'insertText'}));
-                    };
-                    const editor = state.cm.mount(host, initial, save, (element, text) =>
+                    const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc);
+                    const manager = reader?._internalReader?._annotationManager;
+                    const original = manager?._getAnnotationByID(id);
+                    if (!original || original.readOnly || manager._readOnly) throw new Error('Annotation unavailable');
+                    // The native field can be detached or reused before the popup's
+                    // mutation observer runs. Always commit to the captured key.
+                    let last = original.comment || '', dirty = false;
+                    const bar = node.parentElement.querySelector('.md-tools');
+                    const label = createHTML(doc, 'span');
+                    label.className = 'md-save-state';
+                    const schedule = ui.draftSchedule(win, commit, () => {
+                        dirty = true;
+                        label.textContent = '待保存';
+                    });
+                    function commit() {
+                        if (!dirty) return true;
+                        try {
+                            const current = manager._getAnnotationByID(id);
+                            if (!current || current.readOnly || manager._readOnly || (current.comment || '') !== last) {
+                                throw new Error('Annotation unavailable or changed elsewhere');
+                            }
+                            const text = editor.text();
+                            if (text !== last) {
+                                const update = Cu.cloneInto([{id, comment: text}], reader._iframeWindow);
+                                const previous = manager._skipAnnotationSavingDebounce;
+                                try {
+                                    manager._skipAnnotationSavingDebounce = true;
+                                    manager.updateAnnotations(update);
+                                } finally {
+                                    manager._skipAnnotationSavingDebounce = previous;
+                                }
+                                last = text;
+                            }
+                            dirty = false;
+                            label.textContent = '';
+                            return true;
+                        } catch (error) {
+                            label.textContent = '未保存，请复制正文';
+                            logToFile('Popup save: ' + error.message);
+                            return false;
+                        }
+                    }
+                    const editor = state.cm.mount(host, initial, schedule.changed, (element, text) =>
                         renderInto(element, text, element, true));
-                    live.set(node, {host, editor, id});
+                    const flush = schedule.flush;
+                    const onKey = e => {
+                        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.isComposing ||
+                            e.key.toLowerCase() !== 's' || !host.contains(e.target)) return;
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        flush();
+                    };
+                    bar?.appendChild(label);
+                    host.addEventListener('focusout', e => {
+                        if (!host.contains(e.relatedTarget) && !bar?.contains(e.relatedTarget)) flush();
+                    });
+                    frame.addEventListener('blur', flush);
+                    frame.addEventListener('keydown', onKey, true);
+                    live.set(node, {host, editor, id, reader, flush, get dirty() { return dirty; }, finish() {
+                        frame.removeEventListener('blur', flush);
+                        frame.removeEventListener('keydown', onKey, true);
+                        label.remove();
+                        if (!flush()) {
+                            const draft = editor.text();
+                            win.setTimeout(() => win.prompt('原批注已更改，未覆盖。请复制未保存的草稿：', draft), 0);
+                        }
+                    }});
                     fitSource(node);
                 } catch (e) {
                     logToFile('CodeMirror: ' + e + ' ' + e.stack);
@@ -944,6 +1007,8 @@ var ZoteroMarkdownAnnotations = {
                     left = container.scrollLeft;
                     // Keep the editor pinned while the reader consults another page.
                     if (closing || expanded() || !popup.isConnected || !view._annotationPopup) return;
+                    const editing = popup.querySelector('.md-source-editing');
+                    if (editing && live.get(editing)?.flush?.() === false) return;
                     const doc = node.ownerDocument;
                     const selection = doc.defaultView.getSelection();
                     if (!popup.contains(selection?.anchorNode)) {
@@ -1017,8 +1082,22 @@ var ZoteroMarkdownAnnotations = {
                 markdown.pump();
                 typst.pump();
             }
+            const titleViews = new Map();
+            function attachTitles() {
+                if (disposed) return;
+                const tree = win.ZoteroPane?.itemsView;
+                if (tree?._renderCell && !titleViews.has(tree)) {
+                    titleViews.set(tree, ui.installNoteTitles(tree, decodeRichComment));
+                }
+            }
+            Promise.all([Zotero.uiReadyPromise, win.ZoteroPane?.loadedPromise])
+                .then(attachTitles).catch(e => logToFile(e.message));
             const listener = Zotero.Notifier.registerObserver({
                 notify(event, type, ids) {
+                    if (type === 'tab' && event === 'select') {
+                        for (const editing of live.values()) editing.flush?.();
+                        win.setTimeout(attachTitles, 0);
+                    }
                     if (type === 'item-tag') {
                         const changed = new Set(ids.map(id => String(id).split('-')[0]));
                         for (const row of win.document.querySelectorAll(rowSelector)) {
@@ -1042,6 +1121,7 @@ var ZoteroMarkdownAnnotations = {
                     if (main && element.matches('iframe, browser')) {
                         attachReader(element);
                     } else if (main && element.matches(rowSelector)) {
+                        attachTitles();
                         if (element.querySelector('.comment')) enqueue(element);
                     } else if (!element.closest('annotation-row')) {
                         enqueue(element);
@@ -1179,8 +1259,23 @@ var ZoteroMarkdownAnnotations = {
                 if (annotation) return {reader, annotation};
             }
             function openNoteWindow(reader, annotation, view) {
+                for (const editing of live.values()) {
+                    if (editing.reader === reader && editing.id === annotation.id && !editing.flush()) return;
+                }
                 const closePopup = () => {
-                    if (view?._annotationPopup?.annotation?.id === annotation.id) view._onSetAnnotationPopup();
+                    if (view?._annotationPopup?.annotation?.id !== annotation.id) return;
+                    const doc = reader._iframe.contentDocument;
+                    const selection = doc.defaultView.getSelection();
+                    const host = selection?.anchorNode?.parentElement?.closest('.annotation-popup .md-cm');
+                    if (!host) return view._onSetAnnotationPopup();
+                    // Let the reader process selectionchange before unmounting its toolbar.
+                    if (host.contains(doc.activeElement)) doc.activeElement.blur();
+                    selection.removeAllRanges();
+                    win.setTimeout(() => {
+                        if (host.isConnected && view._annotationPopup?.annotation?.id === annotation.id) {
+                            view._onSetAnnotationPopup();
+                        }
+                    }, 32);
                 };
                 const id = reader.itemID + ':' + annotation.id;
                 const existing = notes.get(id);
@@ -1189,7 +1284,7 @@ var ZoteroMarkdownAnnotations = {
                     closePopup();
                     return;
                 }
-                const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile};
+                const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile, draftSchedule: ui.draftSchedule};
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
                 const child = api.openNote(reader, annotation, {
                     url: 'resource://' + typstHost + '/note.xhtml',
@@ -1276,6 +1371,7 @@ var ZoteroMarkdownAnnotations = {
             // The reader owns pending edits (including annotations not yet saved to Items).
             // Merge just the tag list through the same undoable path as its own tag UI.
             function toggleMarkdown(node) {
+                if (live.get(node)?.flush?.() === false) return;
                 const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === node.ownerDocument);
                 const manager = reader?._internalReader?._annotationManager;
                 const annotation = manager?._getAnnotationByID(node.id);
@@ -1406,7 +1502,7 @@ var ZoteroMarkdownAnnotations = {
                         let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
                         const active = live.get(node);
                         if (active && !idChanged && active.id === node.id &&
-                            active.editor.text().trim() === getNodeRawText(node).trim()) return;
+                            (active.dirty || active.editor.text().trim() === getNodeRawText(node).trim())) return;
                         let rawHTML = node.innerHTML || '';
 
                         // Fast O(1) bail-out: if annotation ID and innerHTML haven't changed, skip all DOM parsing!
@@ -1763,6 +1859,8 @@ var ZoteroMarkdownAnnotations = {
             watch(win.document);
             this.windows.set(win, { dispose() {
                 disposed = true;
+                for (const detach of titleViews.values()) detach();
+                titleViews.clear();
                 for (const child of notes.values()) if (!Cu.isDeadWrapper(child)) child.close();
                 notes.clear();
                 Services.prefs.removeObserver(snippetKey, onRulesChanged);
