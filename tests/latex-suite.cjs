@@ -31,3 +31,43 @@ assert.equal(match('$/','/'), undefined);
 configure();
 assert.equal(match('$f','f').text, '\\frac{}{}');
 console.log('Built-in and edited rules passed', compile(builtins.latex).rules.size, compile(builtins.typst).rules.size);
+
+// Simulate the individual key events, including cursor placement in templates.
+function type(keys) {
+    let before = '$', after = '';
+    for (const key of keys) {
+        const edit = match(before, key, after);
+        if (!edit) { before += key; continue; }
+        const caret = edit.stops?.[0]?.start ?? edit.text.length;
+        before = before.slice(0, before.length - edit.remove) + edit.text.slice(0, caret);
+        after = edit.text.slice(caret) + after;
+    }
+    return before.slice(1) + '|' + after;
+}
+for (const [input, expected] of [
+    ['x12','x_{12}|'], ['@a23','\\alpha_{23}|'], ['\\Omega12','\\Omega_{12}|'],
+    ['\\leq1','\\leq 1|'], ['x^2','x^2|'], ['xhat','\\hat{x}|'],
+    ['xddot','\\ddot{x}|'], ['xvecdot3','\\dot{\\vec{x}}_{3}|'],
+    ['xbar12','\\bar{x}_{12}|'], ['@ghat2','\\hat{\\gamma}_{2}|'],
+    ['xtilde','\\tilde{x}|'], ['3rt','\\sqrt[3]{|}'],
+    ['a+b/c','a+\\frac{b}{c|}'], ['(a+b(c+d))/2','\\frac{a+b(c+d)}{2|}'],
+    ['x12/y','\\frac{x_{12}}{y|}'], ['@a/','\\frac{\\alpha}{|}'],
+    ['//','\\frac{|}{}'], ['x_i/','\\frac{x_i}{|}'],
+    ['(a)(b)/','\\frac{(a)(b)}{|}'], ['x^{1/2}','x^{1/2}|'],
+    ['\\text{a1/}','\\text{a1/}|'], ['\\ce{H2O}','\\ce{H2O}|'],
+    ['x)/','x)/|'], ['a=b/','a=\\frac{b}{|}']
+]) assert.equal(type(input), expected, input);
+assert.equal(match('$x+', '/', '$', 'a+b').text, '\\frac{a+b}{}');
+assert.equal(match('prose', '/', '', 'a+b'), undefined);
+for (const before of ['text x','`typst: x','```js\n$x','$$\\text{a {x} b']) {
+    assert.equal(match(before, '2'), undefined);
+    assert.equal(match(before, '/'), undefined);
+}
+configure('re:([a-z])zz \\check{[[0]]}{$0}$1\nre:([a-z])([0-9]+) [[1]][[0]]');
+assert.equal(type('xzz'), '\\check{x}{|}');
+assert.equal(type('x1'), '1x|');
+for (const invalid of ['re:(a+)+ x','re:[ x','re:(a) [[1]]','re:(.*) x','re:(a|b) x']) {
+    assert.throws(() => compile(invalid), /第 1 行/);
+}
+configure();
+console.log('Subscripts, fraction boundaries, selection, accents and regex captures passed');

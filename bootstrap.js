@@ -454,7 +454,11 @@ var ZoteroMarkdownAnnotations = {
                 .md-tools .md-save-state { font-size: 11px; opacity: .8; }
                 .md-tools .md-save-state:empty { display: none; }
                 .md-tools .md-mode { order: 2; }
-                .md-tools .md-detach { order: 4; width: 24px; padding: 0; font-size: 16px; }
+                .md-tools .md-detach { order: 4; width: 24px; padding: 0; display: grid; place-items: center; }
+                .md-detach > svg {
+                    width: 18px; height: 18px; fill: none; stroke: currentColor;
+                    stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; pointer-events: none;
+                }
                 .md-tools .md-toggle-btn:not(.md-mode):not(.md-detach) { order: 3; }
                 .editor:not(:has(> .md-source-editing)) > .md-tools .md-mode,
                 .expandable-editor:not(.expanded) .md-tools { display: none !important; }
@@ -1355,7 +1359,14 @@ var ZoteroMarkdownAnnotations = {
                 button = createHTML(node.ownerDocument, 'button');
                 button.type = 'button';
                 button.className = 'md-toggle-btn md-detach';
-                button.textContent = '↗';
+                const ns = 'http://www.w3.org/2000/svg';
+                const svg = node.ownerDocument.createElementNS(ns, 'svg');
+                const path = node.ownerDocument.createElementNS(ns, 'path');
+                svg.setAttribute('viewBox', '0 0 20 20');
+                svg.setAttribute('aria-hidden', 'true');
+                path.setAttribute('d', 'M3 7V3h4 M13 3h4v4 M3 13v4h4 M13 17h4v-4');
+                svg.appendChild(path);
+                button.appendChild(svg);
                 button.title = '在独立窗口编辑批注';
                 button.setAttribute('aria-label', button.title);
                 button.addEventListener('mousedown', e => e.preventDefault());

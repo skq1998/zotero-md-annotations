@@ -23,15 +23,16 @@ function snippetKey(view, event, suite) {
         event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return false;
     const {state} = view, selection = state.selection.main;
     const tab = event.key === 'Tab' && !event.shiftKey;
-    if (!tab && event.key.length !== 1) return false;
+    if (!tab && (event.key.length !== 1 || !suite.accepts(event.key))) return false;
     const pending = state.field(stops);
     if (tab && pending.length) {
         view.dispatch({selection: pending[0], effects: placeholders.of(pending.slice(1)), scrollIntoView: true});
         return true;
     }
-    if (!selection.empty) return false;
-    const to = selection.head;
-    const edit = suite.match(state.sliceDoc(0, to), tab ? '' : event.key, state.sliceDoc(to, to + 4));
+    if (state.selection.ranges.length !== 1 || (!selection.empty && event.key !== '/')) return false;
+    const to = selection.to;
+    const edit = suite.match(state.sliceDoc(0, selection.from), tab ? '' : event.key,
+        state.sliceDoc(to, to + 4), state.sliceDoc(selection.from, to));
     if (!edit) return false;
     if (edit.jump) {
         view.dispatch({selection: {anchor: to + edit.jump}, scrollIntoView: true});
