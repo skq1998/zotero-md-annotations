@@ -1,8 +1,8 @@
 # Zotero Markdown Annotations
 
-## v1.0-performance · Zotero 11.x only
+## v1.0.0 · Zotero 11.x only
 
-本分支是 Zotero 11 专用测试版。批注默认使用 Zotero 原生文本编辑和显示。带有原生标签 `#md` 的批注自动使用 Markdown 模式。
+本版仅支持 Zotero 11。批注默认使用 Zotero 原生文本编辑和显示。带有原生标签 `#md` 的批注自动使用 Markdown 模式。
 
 ### 界面语言 / Interface language
 
@@ -14,18 +14,18 @@ The interface follows Zotero's language: Chinese for Chinese locales, English fo
 
 点击批注或展开阅读器侧栏卡片，在页码下方点 **MD** 启用这一条批注的 Markdown 预览。按钮高亮时再点一次，恢复原生文本。开关只在当前批注上添加或移除 Zotero 原生标签 `#md`，保留其他标签和正文。也可以直接在批注上手动增删该标签。没有选中 MD 的批注不启动 Markdown、LaTeX 或 Typst 渲染。
 
-标签随 Zotero 数据同步。另一台电脑安装 beta.7 并完成同步后即可识别，无需重新点击 MD。WebDAV 附件设置不变。共享文库的成员也能看到标签。beta.6 的本地选择不会自动写入文库，升级后需对原来开启 MD 的批注重新点一次 MD。已有 `#md` 标签的批注会直接启用。
+标签随 Zotero 数据同步。另一台电脑安装本插件 并完成同步后即可识别，无需重新点击 MD。WebDAV 附件设置不变。共享文库的成员也能看到标签。已有 `#md` 标签的批注会直接启用。
 
 启用 MD 后，单击弹窗中的正文或公式即可在原处进入 CodeMirror 6 编辑。单区即时渲染模式下，点击公式或将光标移入标记内部可查看源码，光标移出后恢复排版。点「源码」可显示全部标记，点「预览」切回。两种模式共享选区和撤销历史。侧栏仍使用原有按钮。
 
 - 即时渲染覆盖常见标题、粗体、斜体、删除线、链接文字、行内代码、LaTeX 公式、行内 Typst 和 Typst 代码块。表格等其他语法在编辑时保留源码，关闭并重新打开批注可查看完整预览。含缺失包的 Typst 内容可能触发下文说明的自动下载。
 - 滚动当前 PDF 正文会自动关闭小弹窗。滚动编辑区、公式或另一分栏不会触发关闭。需要翻页对照时，可点 **四角放大图标** 转到独立窗口。批注评论只保存源码。
 
-### 草稿和保存（beta.12）
+### 草稿和保存
 
 Markdown 小窗和独立窗口共用同一保存策略。输入时正文只在 CodeMirror 内存中更新，停笔约 2 秒或持续输入约 10 秒后提交。切回 PDF、切换批注、退出编辑、打开独立窗口或按 **Ctrl+S**（macOS 用 **⌘S**）会立即提交当前修改。保存前，文库仍显示上次提交的内容，程序崩溃可能导致内存中的修改丢失。
 
-### 文库列表和右侧预览（beta.13）
+### 文库列表和右侧预览
 
 在文库的 PDF 下展开批注，带 `#md` 或 `#md-note` 的 Note 优先显示第一个 Markdown 标题，找不到标题时取首个非空正文行。代码围栏和独立公式块不参与标题提取。标题后用淡色显示原 PDF 页码，例如 **量子光学与光场** · p. 198。仅调整列表显示，不改变批注正文、标签和同步内容。普通便签和高亮沿用原生显示。
 
@@ -41,7 +41,7 @@ PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅�
 
 To render formulas in highlighted text, enable MD, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
 
-### PDF 批注独立窗口（beta.15）
+### PDF 批注独立窗口
 
 单击 PDF 批注打开小弹窗。双击可编辑的批注，或点击小弹窗中的 **四角放大图标**，即可在独立窗口编辑该批注的评论。独立窗口只编辑评论，不改动高亮和下划线的摘录。同一条批注再次双击会聚焦已有窗口。可以切换 PDF 标签页，把窗口拖到另一块屏幕，或用系统分屏。
 
@@ -54,17 +54,17 @@ To render formulas in highlighted text, enable MD, double-click the text in the 
 - 关闭独立窗口时会先尝试保存。如果保存一直没有响应，再点一次关闭可跳过等待。可选择「继续编辑」，或先复制草稿，再点「放弃未保存的更改并关闭」。这不会撤回已提交给 Zotero 的修改。
 - 正常关闭时记住普通窗口的位置、宽度和高度。布局保存在本机，不随文库同步。
 
-### 行号和光标（beta.24）
+### 行号和光标
 
 PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或隐藏行号，默认开启，当前行的行号会高亮。新开的独立窗口沿用本机上次选择，已打开的其他窗口保持原样。空行计数，自动折行不重复编号。多行公式渲染成一块时显示首行号，用上下键进入或点击展开后显示各行。行号不会写入批注。移动光标进入标题和行内公式时，已有预览会随选区一起更新。
 
 开启诊断后，cursorFrame 和 cursorPaint 记录选区变化后到下一帧及绘制事件的时间，不包含按键进入编辑器前的延迟，不记录行列、具体按键或选区内容。
 
-### 连续空行（beta.22）
+### 连续空行
 
 修复 Zotero XHTML 编辑器中连续空行被当成同一光标位置的问题。诊断开启时，lineBreak 记录编辑器处理的换行，blankClick 和 blankCaretMismatch 分别表示空行单击时光标匹配或不匹配。均不记录行号或正文。
 
-### 本机性能诊断（beta.21）
+### 本机性能诊断
 
 1. 双击 PDF 批注打开独立窗口，在右上角「⋯」菜单中点「开启诊断」。默认关闭，只记录这个窗口。
 2. 正常编辑一两分钟。建议试试中文输入、公式、停笔自动保存，再切到「源码」输入一段。切回 PDF 时暂停长帧统计。
@@ -77,11 +77,11 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 - longFrame 为超过 50 ms 的前台帧间隔。geometry 仅标记 CodeMirror 报告布局变化的时刻，不测量浏览器重排耗时。preview 是同步预览更新耗时。latex / typst 从组件请求到内容插入，包含队列等待，未重新渲染的复用组件不计入。
 - saveSubmit 表示同步提交时间，saveConfirmed 包含等待本机保存确认的轮询间隔，不代表云同步或纯数据库写入时间。saveError / saveTimeout / formulaError 只记录事件，不导出错误原文。
 
-### 局部预览更新（beta.20）
+### 局部预览更新
 
 编辑文字时，插件会保留未受影响的 Markdown 样式和公式。移动光标时只检查原选区和新选区所在的语法块。修改代码围栏等可能影响后文的标记时，更新范围会相应扩大。每个编辑器最多在内存中保留 16 个已移出视图的公式节点，方便再次显示。自动保存时机不变。
 
-### 基础编辑与预览（beta.18）
+### 基础编辑与预览
 
 1.0 系列保留普通文本、Markdown、LaTeX 和 Typst 的编辑与预览。公式补全移到独立开发分支 [v1.2-completion](https://github.com/skq1998/zotero-md-annotations/tree/v1.2-completion)，本版不包含补全模块、补全按键监听或规则设置页。用 `$…$` 和 `$$…$$` 输入公式。
 
@@ -93,7 +93,7 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 - 每个主窗口按需创建 1–2 个 Markdown / KaTeX Worker 和 1 个 Typst WASM Worker，空闲 60 秒后释放。相同源码合并计算，丢弃已失效的预览。界面按帧分批更新。
 - 两个预览缓存仅在内存中保存，每个最多 128 项，按源码与结果的字符串长度另设上限。插件不把预览写回批注、PDF 或附件。源码仍由 Zotero 按原有设置同步。下载的 Typst 包缓存在本机配置目录，其他设备需单独下载。插件不更改 WebDAV 设置。
 
-The offline CodeMirror bundle and dependency licenses are included. After editing `editor/`, run `npm ci`, `npm run build` and `node tests/editor.mjs`. Build with `python build.py` and install the generated beta XPI manually in Zotero 11. The beta shares the stable extension ID. Use a separate profile or reinstall the stable XPI to roll back.
+The offline CodeMirror bundle and dependency licenses are included. After editing `editor/`, run `npm ci`, `npm run build` and `node tests/editor.mjs`. Build with `python build.py` or download the XPI from [GitHub Releases](https://github.com/skq1998/zotero-md-annotations/releases/latest).
 
 ## ⚠️ Maintenance Notice / 维护须知
 
@@ -163,12 +163,12 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 
 ## Installation / 安装使用
 
-1. 运行 `python build.py` 构建本分支的测试版 XPI。建议使用独立配置测试。它会覆盖同一配置中的稳定版，回退时可手动重装 [v0.3.3](https://raw.githubusercontent.com/skq1998/zotero-md-annotations/release-assets/zotero-md-annotations-release_v0.3.3.xpi)。
+1. 从 [GitHub Releases](https://github.com/skq1998/zotero-md-annotations/releases/latest) 下载 XPI 安装包。Zotero 8–10 用户请继续使用 [v0.3.3](https://github.com/skq1998/zotero-md-annotations/releases/tag/v0.3.3)。
 2. Open Zotero, go to `Tools -> Add-ons`.
    打开 Zotero，进入 `工具 -> 附加组件`。
 3. Click the gear icon and select `Install Add-on From File...`, then choose the downloaded `.xpi`.
    点击右上角齿轮图标，选择 `从文件安装附加组件...`，选择下载的 `.xpi` 文件即可。
-4. Select MD for an annotation and click the text or a formula to edit in place. The expand icon changes the editor size.
+4. Select MD for an annotation and click the text or a formula to edit in place. The expand icon opens a separate editor window.
    在 PDF 批注中先点 MD，再单击正文或公式编辑。
 
 ## Automatic updates / 自动更新
@@ -180,6 +180,13 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.0.0
+
+- 仅支持 Zotero 11。升级后如批注显示源码，请点击 MD。原生标签 `#md` 随批注同步。
+- 新增 CodeMirror 6 即时渲染、独立编辑窗口、行号、批注定位和中英文界面。
+- 支持高亮原文中的公式，改进 Markdown 源码保留、编辑焦点和跨窗口移动。
+- 合并连续编辑的保存请求，按需渲染并在内存中缓存预览。Typst 包保留本机缓存。
 
 ### v0.3.3
 - 使用 Zotero 原生更新机制，发布稳定版时自动生成带有版本范围和 SHA-256 校验值的更新清单。
