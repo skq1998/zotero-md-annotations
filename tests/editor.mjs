@@ -82,3 +82,73 @@ assert.equal(view().widgets.length, 0);
 update({effects: sourceMode.of(false)});
 assert.equal(view().widgets.length, 202);
 console.log('Typing coalesces preview work and source mode skips parsing');
+
+// An ordinary insertion may move every later formula, but mapping already
+// handles that. Only an actual syntax change should replace the range set.
+state = EditorState.create({doc: longText, extensions: [extension]});
+const middle = longText.indexOf('正文', longText.length / 2);
+update({selection: {anchor: middle}});
+view();
+update(state.replaceSelection('中'));
+const mapped = state.field(extension).ranges;
+view();
+assert.equal(state.field(extension).ranges, mapped);
+function firstWidget() {
+    const iter = state.field(extension).ranges.iter();
+    while (iter.value && !iter.value.spec.widget) iter.next();
+    return iter.value.spec.widget;
+}
+const original = firstWidget();
+update(state.replaceSelection('$y$ '));
+assert.equal(view().widgets.length, 201);
+assert.equal(firstWidget(), original);
+update({selection: {anchor: state.doc.length}});
+view();
+assert.equal(firstWidget(), original);
+
+// Compare against a full parse when fences change the interpretation of
+// subsequent paragraphs, or distant edits are coalesced before a refresh.
+function snapshot(s) {
+    const result = [];
+    for (const it = s.field(extension).ranges.iter(); it.value; it.next()) {
+        const {widget, class: style} = it.value.spec;
+        result.push([it.from, it.to, style, widget?.source, widget?.block]);
+    }
+    return result;
+}
+function compareFresh() {
+    view();
+    const fresh = EditorState.create({doc: state.doc, selection: state.selection, extensions: [extension]});
+    assert.deepEqual(snapshot(state), snapshot(fresh));
+}
+update({changes: {from: middle, insert: '\n~~~\n'}});
+compareFresh();
+update({changes: {from: middle, to: middle + 5}});
+compareFresh();
+update({changes: {from: 0, insert: '$$\na \\approx b\n'}});
+update({changes: {from: state.doc.length, insert: '\n\n## **标题**'}});
+update({changes: {from: state.doc.line(3).from, insert: '$$\n\n'}});
+compareFresh();
+update({selection: {anchor: 4, head: state.doc.length - 1}});
+compareFresh();
+update({selection: {anchor: 1}});
+compareFresh();
+console.log('Mapped decoration identity, widget reuse, fences and multi-edit refresh passed');
+
+// No second selection pass to reveal syntax after the caret has moved.
+const nav = 'above\n## Title\nA $xyz$ B\n\n$$\nx^2\n$$\n\nafter';
+state = EditorState.create({doc: nav, extensions: [extension]});
+for (const anchor of [nav.indexOf('Title'), nav.indexOf('xyz'), nav.indexOf('$$'),
+    nav.lastIndexOf('$$') + 2, nav.length]) {
+    update({selection: {anchor}, userEvent: 'select'});
+    assert.ok(!state.field(extension).dirty);
+    assert.deepEqual(snapshot(state), snapshot(EditorState.create({
+        doc: nav, selection: {anchor}, extensions: [extension]
+    })));
+    if (anchor === nav.indexOf('Title')) assert.ok(view().classes.includes('cm-md-heading-marker'));
+    if (anchor === nav.indexOf('xyz')) assert.ok(!view().widgets.includes('$xyz$'));
+    if (anchor === nav.indexOf('$$') || anchor === nav.lastIndexOf('$$') + 2)
+        assert.ok(!view().widgets.some(x => x.includes('x^2')));
+}
+assert.equal(view().widgets.length, 2);
+console.log('Single-transaction navigation and formula edges passed');

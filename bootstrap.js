@@ -421,7 +421,21 @@ var ZoteroMarkdownAnnotations = {
                 }
                 .md-cm .cm-editor { height: 100%; font-size: 15px; color: inherit; outline: none; }
                 .md-cm .cm-scroller { overflow: auto; line-height: 1.6; font-family: inherit; }
-                .md-cm .cm-content { padding: 14px 12px; caret-color: currentColor; }
+                .md-cm .cm-editor .cm-gutters.cm-gutters-before {
+                    background: color-mix(in srgb, CanvasText 4%, Canvas);
+                    border-right: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+                    color: color-mix(in srgb, CanvasText 64%, Canvas);
+                    user-select: none;
+                }
+                .md-cm .cm-editor .cm-lineNumbers .cm-gutterElement {
+                    padding: 0 7px; min-width: 3ch; font: 12px/24px monospace;
+                    font-variant-numeric: tabular-nums;
+                }
+                .md-cm .cm-editor .cm-gutters .cm-activeLineGutter {
+                    color: CanvasText; background: color-mix(in srgb, AccentColor 19%, Canvas);
+                    box-shadow: inset 2px 0 AccentColor; font-weight: bold;
+                }
+                .md-cm .cm-content { padding: 14px 12px 14px 4px; caret-color: currentColor; }
                 .md-cm .cm-md-bold, .md-cm [class*="cm-md-h"] { font-weight: bold; }
                 .md-cm .cm-md-h1 { font-size: 1.55em; }
                 .md-cm .cm-md-h2 { font-size: 1.3em; }
@@ -699,7 +713,7 @@ var ZoteroMarkdownAnnotations = {
                 (slot, text, alive) => compileTypst(slot, text, win, alive), 2 * 1024 * 1024, wake);
 
             const revisions = new WeakMap();
-            function renderInto(element, text, owner, explicit = false) {
+            function renderInto(element, text, owner, explicit = false, finish) {
                 const revision = {};
                 revisions.set(owner, revision);
                 const preview = needsPreview(text);
@@ -711,7 +725,7 @@ var ZoteroMarkdownAnnotations = {
                     return priorityFor(owner, explicit);
                 };
                 markdown.submit(text, priority, (html, error) => {
-                    if (error) { element.textContent = text; element.title = error; return; }
+                    if (error) { element.textContent = text; element.title = error; finish?.('formulaError'); return; }
                     if (html.includes('class="katex')) ensureFonts(element.ownerDocument);
                     // Markdown-it ends paragraphs with a newline. CodeMirror preserves
                     // whitespace, so inline widgets need just the paragraph contents.
@@ -720,12 +734,13 @@ var ZoteroMarkdownAnnotations = {
                     }
                     setSafeHTML(element, html, element.ownerDocument, win);
                     configurePopup(element);
-                    if (!html.includes('md-typst')) return;
+                    if (!html.includes('md-typst')) { finish?.('latex'); return; }
                     for (const node of element.querySelectorAll('.md-typst')) {
                         const source = node.textContent;
                         const code = node.localName === 'code' ? '$' + source + '$' : source;
                         typst.submit(code, priority, (url, failure) => {
                             if (failure) {
+                                finish?.('formulaError');
                                 node.title = 'Typst: ' + failure;
                                 node.classList.add('md-typst-error');
                                 return;
@@ -733,10 +748,11 @@ var ZoteroMarkdownAnnotations = {
                             // The SVG stays inside an inert image in the preview.
                             const img = createHTML(node.ownerDocument, 'img');
                             img.alt = source;
-                            img.onerror = () => { node.title = 'Typst: SVG load failed'; };
+                            img.onerror = () => { finish?.('formulaError'); node.title = 'Typst: SVG load failed'; };
                             img.onload = () => {
                                 if (disposed || priority() < 0 || !node.isConnected) return;
                                 node.replaceChildren(img);
+                                finish?.('typst');
                                 const view = node.closest('.md-in-popup');
                                 if (view) fitFormulaPopup(view);
                             };
@@ -1276,16 +1292,20 @@ var ZoteroMarkdownAnnotations = {
                     closePopup();
                     return;
                 }
-                const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment};
+                const api = {Zotero, Services, Cu, Cc, Ci, IOUtils, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment};
+                Services.scriptloader.loadSubScript(rootURI + 'lib/diagnostics.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
                 const child = api.openNote(reader, annotation, {
                     url: 'resource://' + typstHost + '/note.xhtml',
-                    mount(doc, host, initial, onChange, plain) {
+                    diagnostics: (child, host, mode) => api.createDiagnostics(child, host, mode, {
+                        plugin: ZoteroMarkdownAnnotations.version, zotero: Zotero.version, os: Services.appinfo.OS
+                    }),
+                    mount(doc, host, initial, onChange, plain, probe, showNumbers) {
                         injectStyle(doc);
                         const frame = doc.defaultView;
                         const cm = loadEditor(frame);
                         const editor = cm.mount(host, initial, onChange, (element, text) =>
-                            renderInto(element, text, element, true), plain);
+                            renderInto(element, text, element, true, probe.begin?.()), plain, probe, showNumbers);
                         live.set(host, {host, editor});
                         frame.addEventListener('unload', () => {
                             live.delete(host);
@@ -1852,6 +1872,7 @@ function install(data, reason) {}
 function uninstall(data, reason) {}
 function startup(data, reason) {
     ZoteroMarkdownAnnotations.rootURI = data.rootURI;
+    ZoteroMarkdownAnnotations.version = data.version;
     mountTypst(data.rootURI);
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });

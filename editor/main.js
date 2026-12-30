@@ -1,7 +1,41 @@
 import {Compartment} from '@codemirror/state';
-import {EditorView, keymap, runScopeHandlers} from '@codemirror/view';
+import {EditorView, GutterMarker, highlightActiveLineGutter, keymap, lineNumbers, lineNumberWidgetMarker, runScopeHandlers} from '@codemirror/view';
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
-import {preview, sourceMode, schedulePreview} from './preview.js';
+import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
+
+// A rendered display equation occupies one block for several source lines.
+class BlockNumber extends GutterMarker {
+    constructor(number) { super(); this.number = number; }
+    eq(other) { return this.number === other.number; }
+    toDOM(view) { return view.dom.ownerDocument.createTextNode(String(this.number)); }
+}
+
+const numbering = [
+    lineNumbers(), highlightActiveLineGutter(),
+    lineNumberWidgetMarker.of((view, widget, block) =>
+        widget?.block ? new BlockNumber(view.state.doc.lineAt(block.from).number) : null)
+];
+
+// CM normally skips block widgets during vertical cursor motion. Reveal the
+// adjacent formula at its boundary, without overriding wrapped-line movement.
+function enterBlock(view, field, down) {
+    const {state} = view, {main, ranges} = state.selection;
+    const decorations = state.field(field, false)?.ranges;
+    if (!decorations?.size || view.composing || !main.empty || ranges.length !== 1) return false;
+    const line = state.doc.lineAt(main.head);
+    const target = down ? line.to + 1 : line.from - 1;
+    if (target < 0 || target > state.doc.length) return false;
+    let found = false;
+    decorations.between(target, target, (from, to, deco) => {
+        if (deco.spec.widget?.block && target === (down ? from : to)) found = true;
+    });
+    if (!found) return false;
+    const next = view.moveVertically(main, down);
+    if (next.head !== main.head && next.head >= line.from && next.head <= line.to) return false;
+    view.dispatch({selection: {anchor: target}, effects: refresh.of(null),
+        userEvent: 'select', scrollIntoView: true});
+    return true;
+}
 
 // In Zotero's XHTML windows Gecko can leave the native caret before the
 // inserted line break. The next native input then lands on the previous line.
@@ -15,25 +49,43 @@ function newline(view) {
     return true;
 }
 
-export function mount(parent, source, onChange, render, plain = false) {
+export function mount(parent, source, onChange, render, plain = false, probe, showNumbers = false) {
+    const enter = view => {
+        const finish = probe?.begin?.();
+        const handled = newline(view);
+        if (handled) finish?.('lineBreak');
+        return handled;
+    };
     const field = preview(render);
     const language = new Compartment();
+    const gutter = new Compartment();
     const extensions = enabled => [
-        ...(enabled ? [field, schedulePreview(field)] : []),
+        ...(enabled ? [field, schedulePreview(field, probe)] : []),
         EditorView.contentAttributes.of({'aria-label': enabled ? 'Markdown 批注' : '批注', spellcheck: 'false'})
     ];
     const view = new EditorView({
         parent, doc: source,
         extensions: [
-            history(), keymap.of([{key: "Enter", run: newline, shift: newline}, ...historyKeymap, ...defaultKeymap]),
-            EditorView.lineWrapping, language.of(extensions(!plain)),
+            history(), keymap.of([
+                {key: "Enter", run: enter, shift: enter},
+                {key: "ArrowDown", run: view => enterBlock(view, field, true)},
+                {key: "ArrowUp", run: view => enterBlock(view, field, false)},
+                ...historyKeymap, ...defaultKeymap
+            ]),
+            gutter.of(showNumbers ? numbering : []), EditorView.lineWrapping, language.of(extensions(!plain)),
             EditorView.updateListener.of(update => {
                 if (update.docChanged) onChange();
+                if (update.selectionSet && !update.docChanged &&
+                    !update.startState.selection.eq(update.state.selection)) probe?.cursor?.();
+                if (update.geometryChanged) probe?.begin?.()?.('geometry');
             })
         ]
     });
     let snapshot, text;
     return {
+        setLineNumbers(enabled) {
+            view.dispatch({effects: gutter.reconfigure(enabled ? numbering : [])});
+        },
         setMarkdown(enabled) {
             view.dispatch({effects: language.reconfigure(extensions(enabled)), scrollIntoView: true});
             plain = !enabled;
@@ -60,7 +112,6 @@ export function mount(parent, source, onChange, render, plain = false) {
                 view.dispatch({selection: {anchor: position}, scrollIntoView: true});
             }
             view.focus();
-            view.requestMeasure();
         },
         text() {
             // Save verification may poll the same immutable document several times.

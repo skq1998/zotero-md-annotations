@@ -11,22 +11,45 @@
     button { font: inherit; padding: 4px 10px; cursor: pointer; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: Canvas; color: inherit; }
     button:hover:enabled { color: AccentColorText; background: AccentColor; }
     button:disabled { opacity: .45; cursor: default; }
+    nav { display: flex; gap: 4px; align-items: center; }
+    nav button { padding: 4px 7px; display: inline-flex; align-items: center; }
+    nav svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #page { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
     #markdown, #status { margin-inline-start: auto; }
-    #markdown[aria-pressed="true"] { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
-    main { flex: 1; min-height: 0; padding: 0 6px; }
+    #lineNumbers[aria-pressed="true"], #diagnose[aria-pressed="true"], #markdown[aria-pressed="true"] { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
+    main { contain: layout; flex: 1; min-height: 0; padding: 0 6px; }
     footer { border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 12px; }
+    #closeWarning:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; }
+    #discard { color: light-dark(#af200c, #ff9587); }
     #tags { color: LinkText; }
     #status.error { color: light-dark(#af200c, #ff9587); }
   </style>
 </head>
 <body>
   <header>
-    <button id="locate" title="定位到 PDF 中的批注">定位批注</button>
-    <button id="back" disabled="disabled">↩ 返回阅读位置</button>
+    <nav aria-label="PDF 位置">
+      <button id="back" title="后退到阅读位置" aria-label="后退到阅读位置" disabled="disabled">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m5-5L3 8l5 5"/></svg>
+      </button>
+      <button id="forward" aria-label="前进到批注">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3l5 5-5 5"/></svg>
+      </button>
+      <span id="page" title="批注所在页"></span>
+    </nav>
     <button id="markdown" aria-pressed="false">MD</button>
     <button id="mode">仅源码</button>
+    <button id="lineNumbers" aria-pressed="false">行号</button>
   </header>
   <main class="md-cm" id="editor"></main>
-  <footer><span id="tags"></span><span id="status" role="status"></span><button id="save" title="立即保存 (Ctrl / ⌘ + S)" disabled="disabled">保存</button></footer>
+  <div id="closeWarning" role="alert" hidden="hidden">
+    <span>尚未确认保存。关闭可能丢失更改，建议先复制内容。</span>
+    <button id="keepEditing">继续编辑</button>
+    <button id="discard">放弃未保存的更改并关闭</button>
+  </div>
+  <footer>
+    <button id="diagnose" aria-pressed="false" title="仅在内存中记录本窗口的性能数据，不含正文。重新开始会清空上次记录。">开启诊断</button>
+    <button id="exportDiagnostics" hidden="hidden" title="停止记录并保存到本地">导出 JSON</button>
+    <span id="diagnosticInfo" role="status"></span>
+    <span id="tags"></span><span id="status" role="status"></span><button id="save" title="立即保存 (Ctrl / ⌘ + S)" disabled="disabled">保存</button></footer>
 </body>
 </html>

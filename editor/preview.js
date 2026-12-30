@@ -23,7 +23,18 @@ const markdown = parser.configure([Strikethrough, {
     }]
 }]);
 
+// CodeMirror keeps mounted widgets via eq(). Keep a small per-view pool for
+// completed widgets temporarily removed by selection or viewport changes.
+const pools = new WeakMap(), owners = new WeakMap();
 class Formula extends WidgetType {
+    get key() { return (this.block ? 'B' : 'I') + this.source; }
+    destroy(element) {
+        const pool = owners.get(element);
+        if (!pool || this.source.length > 4096 || !element.querySelector('.katex, .md-typst img')) return;
+        pool.delete(this.key);
+        pool.set(this.key, element);
+        if (pool.size > 16) pool.delete(pool.keys().next().value);
+    }
     constructor(source, block, render) {
         super();
         Object.assign(this, {source, block, render});
@@ -35,7 +46,15 @@ class Formula extends WidgetType {
             this.source.startsWith('\x60typst:') ? 7 : 1;
     }
     toDOM(view) {
+        let pool = pools.get(view);
+        if (!pool) pools.set(view, pool = new Map());
+        const cached = pool.get(this.key);
+        if (cached) {
+            pool.delete(this.key);
+            if (!cached.isConnected) return cached;
+        }
         const element = view.dom.ownerDocument.createElement(this.block ? 'div' : 'span');
+        owners.set(element, pool);
         element.className = 'cm-md-formula';
         element.title = '点击编辑源码';
         element.addEventListener('mousedown', event => {
@@ -54,7 +73,7 @@ class Formula extends WidgetType {
 const styles = {StrongEmphasis: 'bold', Emphasis: 'italic', Strikethrough: 'strike', InlineCode: 'code'};
 export const sourceMode = StateEffect.define();
 
-function decorate(tree, state, render) {
+function decorate(tree, state, render, start, end) {
     const ranges = [], doc = state.doc;
     const hide = (from, to) => {
         if (to > from) ranges.push(Decoration.replace({}).range(from, to));
@@ -62,18 +81,20 @@ function decorate(tree, state, render) {
     const mark = (from, to, style) => {
         if (to > from) ranges.push(Decoration.mark({class: 'cm-md-' + style}).range(from, to));
     };
-    tree.iterate({enter(ref) {
+    tree.iterate({from: start, to: end, enter(ref) {
         const {from, to, name} = ref;
+        if (to <= start || from >= end) return false;
         const editing = state.selection.ranges.some(r => r.from < to && r.to > from);
         if (name === 'Formula' || name === 'InlineCode' || name === 'FencedCode') {
             const source = doc.sliceString(from, to);
             const typst = /^\x60typst:\s*\S/.test(source) ||
                 /^(\x60{3,}|~{3,})typst\s*\n[\s\S]*\n\1$/.test(source);
             if (typst || name === 'Formula') {
-                if (!editing) {
-                    const block = source.includes('\n') && doc.lineAt(from).from === from && doc.lineAt(to).to === to;
+                const block = source.includes('\n') && doc.lineAt(from).from === from && doc.lineAt(to).to === to;
+                const atEdge = block && state.selection.ranges.some(r => r.empty && (r.head === from || r.head === to));
+                if (!editing && !atEdge) {
                     const widget = new Formula(source, block, render);
-                    ranges.push(Decoration.replace({widget, block, inclusive: false}).range(from, to));
+                    ranges.push(Decoration.replace({widget, block, inclusive: block}).range(from, to));
                 }
                 return false;
             }
@@ -107,7 +128,68 @@ function decorate(tree, state, render) {
             hide(marks[1].from, to);
         }
     }});
-    return Decoration.set(ranges, true);
+    return ranges;
+}
+
+// Compare all decorations, including overlapping heading marks. A mapped
+// range that already matches needs no DOM change or height invalidation.
+function unchanged(set, from, to, add) {
+    const cursor = set.iter(from);
+    let i = 0;
+    while (cursor.value && cursor.from < to) {
+        if (cursor.to > from) {
+            const range = add[i++];
+            if (!range || cursor.from !== range.from || cursor.to !== range.to ||
+                !cursor.value.eq(range.value)) return false;
+        }
+        cursor.next();
+    }
+    return i === add.length;
+}
+
+// Use a reused top-level block on either side as a safe boundary. A change
+// to a fence, list or paragraph break may change many subsequent blocks.
+function refreshRanges(value, tree, state, render, changes, edits, mapped) {
+    const full = () => Decoration.set(decorate(tree, state, render, 0, tree.length), true);
+    if (!value.tree) return full();
+    const root = tree.topNode, prior = value.tree.topNode;
+    const windows = [];
+    const back = changes?.invertedDesc;
+    function shared(node) {
+        if (!node.tree) return false;
+        const pos = back.mapPos(node.from, 1);
+        const old = prior.childAfter(pos);
+        return old?.from === pos && old.tree === node.tree;
+    }
+    for (const {fromB, toB} of edits) {
+        let left = root.childBefore(fromB), right = root.childAfter(toB);
+        while (left && (left.to >= fromB || !shared(left))) left = left.prevSibling;
+        while (right && (right.from <= toB || !shared(right))) right = right.nextSibling;
+        windows.push({from: left?.to ?? 0, to: right?.from ?? tree.length});
+    }
+    // A moved caret may expose one block and hide syntax in another. Keep
+    // these separate even for jumps between opposite ends of a long note.
+    const previous = changes ? value.selection.map(changes) : value.selection;
+    if (!previous.eq(state.selection)) {
+        for (const {from, to} of [...previous.ranges, ...state.selection.ranges]) {
+            const first = root.childAfter(from - 1), last = root.childBefore(to + 1);
+            if (first && last && first.from < last.to) windows.push({from: first.from, to: last.to});
+        }
+    }
+    windows.sort((a, b) => a.from - b.from);
+    let result = mapped;
+    for (let i = 0; i < windows.length; i++) {
+        let {from, to} = windows[i];
+        while (i + 1 < windows.length && windows[i + 1].from <= to)
+            to = Math.max(to, windows[++i].to);
+        const add = decorate(tree, state, render, from, to);
+        add.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
+        if (!unchanged(result, from, to, add)) {
+            result = result.update({filterFrom: from, filterTo: to,
+                filter: (a, b) => b <= from || a >= to, add});
+        }
+    }
+    return result;
 }
 
 // Keep input transactions cheap. Until the next refresh, map the previous
@@ -117,33 +199,38 @@ export function preview(render) {
     return StateField.define({
         create(state) {
             const tree = markdown.parse(state.doc.toString());
-            return {tree, source: false, ranges: decorate(tree, state, render)};
+            return {tree, selection: state.selection, source: false,
+                ranges: Decoration.set(decorate(tree, state, render, 0, tree.length), true)};
         },
         update(value, tr) {
             const mode = tr.effects.find(e => e.is(sourceMode));
-            const now = mode || tr.effects.some(e => e.is(refresh));
+            // Reveal hidden markup in the same selection transaction, before
+            // Gecko places the native caret. Keep typing and IME work deferred.
+            const navigation = tr.selection && !tr.docChanged && !value.changes && !tr.isUserEvent('input');
+            const now = navigation || mode || tr.effects.some(e => e.is(refresh));
             if (!now && !tr.docChanged && !tr.selection) return value;
             if (mode ? mode.value : value.source) return {source: true, ranges: Decoration.none};
             let changes = value.changes;
             if (tr.docChanged) changes = changes ? changes.composeDesc(tr.changes) : tr.changes.desc;
+            const ranges = tr.docChanged ? value.ranges.map(tr.changes) : value.ranges;
             if (!now) {
-                const ranges = tr.docChanged ? value.ranges.map(tr.changes) : value.ranges;
-                return {tree: value.tree, changes, ranges, dirty: true, source: false};
+                return {tree: value.tree, selection: value.selection, changes, ranges, dirty: true, source: false};
             }
             let tree = value.tree;
+            const edits = [];
             if (!tree || changes) {
-                const edits = [];
                 changes?.iterChangedRanges((fromA, toA, fromB, toB) => edits.push({fromA, toA, fromB, toB}));
                 const fragments = tree ? TreeFragment.applyChanges(TreeFragment.addTree(tree), edits) : [];
                 tree = markdown.parse(tr.newDoc.toString(), fragments);
             }
-            return {tree, source: false, ranges: decorate(tree, tr.state, render)};
+            return {tree, selection: tr.state.selection, source: false,
+                ranges: refreshRanges(value, tree, tr.state, render, changes, edits, ranges)};
         },
         provide: field => EditorView.decorations.from(field, v => v.ranges)
     });
 }
 
-export function schedulePreview(field) {
+export function schedulePreview(field, probe) {
     return ViewPlugin.fromClass(class {
         constructor(view) {
             this.view = view;
@@ -164,7 +251,9 @@ export function schedulePreview(field) {
             if (this.composing) return;
             this.timer = this.clock.setTimeout(() => {
                 if (!this.composing && this.view.state.field(field, false)?.dirty) {
+                    const finish = probe?.begin?.();
                     this.view.dispatch({effects: refresh.of(null)});
+                    finish?.('preview');
                 }
             }, delay);
         }
