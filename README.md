@@ -8,10 +8,30 @@
 
 点击批注先查看渲染结果。点击右上角四角展开图标（放大编辑）或双击预览，进入居中的编辑框。上方编辑源码，下方在停笔约 160 毫秒后刷新 Markdown、KaTeX 和 Typst 预览。含缺失包的 Typst 代码可能触发下文说明的自动下载。点「仅源码」可关闭预览，点「实时预览」恢复。点收起图标返回小弹窗。侧栏仍使用原有按钮。
 
-独立模块 `lib/latex-suite.js` 提供部分 LaTeX Suite 风格快捷输入，默认开启。它不加载 Obsidian 插件或其自定义片段。可在 Zotero 高级配置编辑器将布尔值 `extensions.zotero.mdAnnotations.latexSuite` 设为 `false`，单独关闭补全。
+独立模块 `lib/latex-suite.js` 提供部分 LaTeX Suite 风格快捷输入，默认开启。可在设置中关闭补全或导入自定义规则。可在 Zotero 高级配置编辑器将布尔值 `extensions.zotero.mdAnnotations.latexSuite` 设为 `false`，单独关闭补全。
 
 - 在放大编辑框的 `$…$` 或 `$$…$$` 内输入 `//` 插入分式，Tab 从分子跳到分母，再按一次跳出右花括号。
 - `sq` 插入根号，`sr` 和 `cb` 分别插入平方和立方，`@a` 和 `@b` 分别插入 α 和 β 的 LaTeX 命令。
+
+### 导入 Obsidian 自动补全规则
+
+在 Zotero 11 的 **设置 → Markdown 批注** 中选择文件，或粘贴数组后点击「检查规则」。检查会显示有效条数和每条跳过原因。确认后点击「应用有效规则」。规则在放大编辑框中生效，不需要重启。
+
+- [LaTeX Suite](https://github.com/artisticat1/obsidian-latex-suite) 可选择文库中的 `.obsidian/plugins/obsidian-latex-suite/data.json`。如果在 Obsidian 设置中选择了外部文件，请直接选择实际的 snippets 文件。支持 JSON 数组、JavaScript 字面量数组、注释和 `export default [...]`。可读取 data.json 内的静态 `snippetVariables`。
+- 支持 `m/M/n/t/T` 环境、`A` 自动展开、省略 A 时用 Tab 展开、`w` 词边界、`priority`、部分正则和 `[[0]]` 捕获替换。支持按编号跳转的 `$0`、`$1`、`${0:默认值}`。导入后会替换内置 LaTeX 规则，可在同一页恢复。
+- [Typst Mate](https://github.com/azyarashi/obsidian-typst-mate) 可导入 data.json 中的非脚本片段。输入完整的 `名称@` 直接展开，用 Tab 跳转 `#CURSOR`。`inline` 对应行内 `typst:` 代码，`display` 对应 typst 代码块中的数学区，`codeblock` 对应块内其余位置。未实现候选菜单。
+- 仅导入静态数据，不执行用户脚本。跳过函数、选区规则、联动占位符和复杂正则等不支持的规则。正则只检查光标前最多 256 个字符，撤销使用 Zotero 原生行为。规则存放在本机配置中，不会更新原文件，也不通过 Zotero 或 WebDAV 同步。选择文件上限 1 MiB，每次最多 2000 条，归一化后最多 10 万字符。
+- 设置页使用 [Acorn 8.15.0](https://github.com/acornjs/acorn) 解析语法树，许可见 [acorn.LICENSE](lib/snippets/acorn.LICENSE)。
+
+可以粘贴以下示例试用。应用后，在公式中输入 `ff` 可插入分式，在分子和分母之间按 Tab 跳转。
+
+```js
+export default [
+  {trigger: "ff", replacement: "\\frac{$0}{$1}$2", options: "mA"},
+  {trigger: "@a", replacement: "\\alpha", options: "mA"},
+  {trigger: /([a-z])hat/, replacement: "\\hat{[[0]]}", options: "mA"}
+]
+```
 
 ### 调度与缓存
 

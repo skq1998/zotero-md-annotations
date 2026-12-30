@@ -685,10 +685,20 @@ var ZoteroMarkdownAnnotations = {
             // The live preview is a read-only sibling. It never enters the native editor.
             const live = new WeakMap();
             const suite = {};
+            const snippetKey = 'extensions.zotero.mdAnnotations.snippets.';
+            let reloadSnippets = true;
+            const onRulesChanged = () => { reloadSnippets = true; };
+            Services.prefs.addObserver(snippetKey, onRulesChanged);
             function onSnippet(event) {
                 if (!event.target.classList?.contains('md-source-editing') ||
                     !Services.prefs.getBoolPref('extensions.zotero.mdAnnotations.latexSuite', true)) return;
                 if (!suite.LatexSuite) Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', suite);
+                if (reloadSnippets) {
+                    reloadSnippets = false;
+                    const read = type => JSON.parse(Services.prefs.getStringPref(snippetKey + type, '[]'));
+                    try { suite.LatexSuite.configure(read('latex'), read('typst')); }
+                    catch (e) { logToFile('Snippet configuration: ' + e.message); }
+                }
                 suite.LatexSuite.handle(event, event.target);
             }
             function stopLive(node) {
@@ -1027,6 +1037,7 @@ var ZoteroMarkdownAnnotations = {
 
                             stopLive(node);
                             node.classList.remove('md-source-editing', 'md-source-only');
+                            suite.LatexSuite?.reset(node);
                             renderedDiv.dataset.annotationId = currentAnnoId;
                             renderedDiv.dataset.lastRawText = currentText;
                             renderedDiv.dataset.lastNodeHTML = rawHTML;
@@ -1299,6 +1310,7 @@ var ZoteroMarkdownAnnotations = {
                             } else {
                                 stopLive(node);
                                 node.classList.remove('md-source-editing', 'md-source-only');
+                                suite.LatexSuite?.reset(node);
                                 let w = node.style.width;
                                 let h = node.style.height;
                                 let currentText = getNodeRawText(node);
@@ -1331,6 +1343,7 @@ var ZoteroMarkdownAnnotations = {
             watch(win.document);
             this.windows.set(win, { dispose() {
                 disposed = true;
+                Services.prefs.removeObserver(snippetKey, onRulesChanged);
                 Zotero.Notifier.unregisterObserver(listener);
                 markdown.dispose();
                 typst.dispose();
@@ -1351,6 +1364,11 @@ function uninstall(data, reason) {}
 function startup(data, reason) {
     ZoteroMarkdownAnnotations.rootURI = data.rootURI;
     mountTypst(data.rootURI);
+    Zotero.PreferencePanes.register({
+        pluginID: ZoteroMarkdownAnnotations.id, id: 'md-annotation-snippets',
+        label: 'Markdown 批注', src: 'lib/snippets/preferences.xhtml',
+        scripts: ['lib/snippets/acorn.js', 'lib/snippets/import.js', 'lib/snippets/preferences.js']
+    }).catch(e => logToFile('Preferences: ' + e.message));
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });
     }

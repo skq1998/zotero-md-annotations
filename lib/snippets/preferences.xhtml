@@ -1,0 +1,15 @@
+<div xmlns="http://www.w3.org/1999/xhtml" id="md-snippets" style="line-height:1.55; max-width: 720px">
+  <h2>自动补全</h2>
+  <label><input id="md-enabled" type="checkbox"/> 在批注的放大编辑框中启用补全</label>
+  <p id="md-current"></p>
+  <h3>导入规则</h3>
+  <p>选择 Obsidian LaTeX Suite 或 Typst Mate 的 data.json，也可以选择 snippets.js 或粘贴规则数组。仅解析静态值，不运行脚本。</p>
+  <input id="md-file" type="file" accept=".json,.js,.mjs,.txt" aria-label="选择规则文件"/>
+  <textarea id="md-source" rows="8" spellcheck="false" aria-label="规则源码" placeholder="在此粘贴 snippets 数组或 export default …" style="display:block;width:100%;box-sizing:border-box;font:13px monospace;margin:12px 0"></textarea>
+  <button id="md-check">检查规则</button>
+  <button id="md-apply" disabled="disabled">应用有效规则</button>
+  <pre id="md-report" role="status" style="max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+  <p>应用后替换同类规则，另一类保留。规则仅存于本机，不随文库同步。请保留自己的配置文件。</p>
+  <button id="md-reset-latex">恢复内置 LaTeX 规则</button>
+  <button id="md-reset-typst">清除 Typst 规则</button>
+</div>
