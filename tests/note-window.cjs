@@ -79,21 +79,21 @@ async function run() {
     assert.equal(controls.numbered, false);
     assert.equal(controls.lineNumbers.title, '显示行号');
     assert.deepEqual(annotation.tags.map(t => t.name), ['#md', 'keep', '#md-note']);
-    assert.ok(!controls.forward.disabled);
-    await controls.forward.onclick();
-    assert.equal(controls.forward.disabled, true);
-    assert.equal(controls.back.disabled, false);
-    await controls.forward.onclick(); // Ignore repeated forward while at the annotation.
+    assert.ok(!controls.back.disabled);
     await controls.back.onclick();
+    assert.equal(controls.back.disabled, true);
+    assert.equal(controls.forward.disabled, false);
+    await controls.back.onclick(); // Ignore repeated back while at the annotation.
+    await controls.forward.onclick();
     assert.deepEqual(structuredClone(calls), [[10, {position: annotation.position}], [20, {dest}]]);
     assert.equal(raised, 2);
-    assert.equal(controls.forward.disabled, false);
-    assert.equal(controls.back.disabled, true);
+    assert.equal(controls.back.disabled, false);
+    assert.equal(controls.forward.disabled, true);
     active.itemID = 10;
     const jumps = [];
     active.navigate = loc => jumps.push(loc);
-    await controls.forward.onclick();
     await controls.back.onclick();
+    await controls.forward.onclick();
     assert.deepEqual(structuredClone(jumps), [{position: annotation.position}, {dest}]);
     assert.equal(calls.length, 2);
     assert.equal(raised, 4);
@@ -104,9 +104,9 @@ async function run() {
     context.Zotero.Reader._readers.push(other);
     context.Zotero.Reader.getByTabID = () => other;
     Object.assign(reader, {itemID: 10, tabID: 'note', _window: context.win, navigate: active.navigate});
-    await controls.forward.onclick();
-    context.Zotero.Reader.getByTabID = () => active;
     await controls.back.onclick();
+    context.Zotero.Reader.getByTabID = () => active;
+    await controls.forward.onclick();
     assert.deepEqual(selected, [['note', true], ['other', true]]);
     assert.equal(raised, 6);
     assert.equal(calls.length, 2);

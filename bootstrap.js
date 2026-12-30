@@ -407,17 +407,23 @@ var ZoteroMarkdownAnnotations = {
                 .annotation-popup .editor .md-cm.content.text {
                     color: inherit;
                     position: static;
-                    min-height: 0;
                     padding: 0;
                     height: clamp(100px, 36vh, 240px);
                     max-height: var(--md-source-limit);
-                    min-width: 0;
+                    min-width: min(200px, 100%);
+                    min-height: min(72px, var(--md-source-limit, 72px));
+                    max-width: 100%;
+                    box-sizing: border-box;
+                    resize: both !important;
                     overflow: hidden;
                     cursor: text;
                     user-select: text;
                 }
                 .annotation-popup:has(.md-source-editing) {
                     width: min(420px, calc(100% - 20px)) !important;
+                }
+                .annotation-popup:has(.md-cm[style*="width:"]) {
+                    width: fit-content !important;
                 }
                 .md-cm .cm-editor { height: 100%; font-size: 15px; color: inherit; outline: none; }
                 .md-cm .cm-scroller { overflow: auto; line-height: 1.6; font-family: inherit; }
@@ -802,6 +808,9 @@ var ZoteroMarkdownAnnotations = {
                 // An already-open tab may have registered its capture handler first.
                 // Zotero 11 exempts .content inside .text even when a comment is empty.
                 host.className = 'md-cm content text';
+                // Carry a manually resized preview into the live/source editor.
+                host.style.width = node.style.width;
+                host.style.height = node.style.height;
                 // Keep native rich-text shortcuts from modifying the hidden field.
                 host.addEventListener('keydown', e => {
                     if (e.key !== 'Escape') e.stopPropagation();
@@ -1653,7 +1662,8 @@ var ZoteroMarkdownAnnotations = {
                             elem.addEventListener('mousedown', (e) => {
                                 if (elem.classList.contains('md-source-editing')) return;
                                 let rect = elem.getBoundingClientRect();
-                                if (e.clientX > rect.right - 25 && e.clientY > rect.bottom - 25) {
+                                elem._mdResizePress = e.clientX >= rect.right - 16 && e.clientY >= rect.bottom - 16;
+                                if (elem._mdResizePress) {
                                     let currentW = elem.offsetWidth;
                                     let currentH = elem.offsetHeight;
                                     p?.classList.remove('md-auto-popup');
@@ -1771,6 +1781,11 @@ var ZoteroMarkdownAnnotations = {
                                 state.editor.focus(hint);
                             }
                             renderedDiv.addEventListener('click', e => {
+                                // Gecko may dispatch a click after releasing the native resize grip.
+                                if (renderedDiv._mdResizePress && e.detail) {
+                                    e.stopPropagation();
+                                    return;
+                                }
                                 if (e.target.closest('a') || !viewWin.getSelection().isCollapsed) return;
                                 e.stopPropagation();
                                 const formula = e.target.closest('.katex, .md-typst, .katex-error');
