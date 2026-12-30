@@ -312,6 +312,7 @@ var ZoteroMarkdownAnnotations = {
             const text = {Zotero};
             Services.scriptloader.loadSubScript(rootURI + 'lib/strings.js', text);
             const {tr} = text;
+            this.tr = tr;
             function ensureFonts(doc) {
                 if (doc.katexFontsLoaded) return;
                 if (!win.loadKaTeXFonts) {
@@ -1261,6 +1262,13 @@ var ZoteroMarkdownAnnotations = {
                 const main = doc === win.document;
                 const frame = doc.defaultView;
                 const stopNoteClicks = !main && watchAnnotationClicks(doc);
+                let releaseText;
+                const owner = !main && Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc);
+                owner?._initPromise?.then(() => {
+                    const manager = owner._internalReader?._annotationManager;
+                    if (!manager || documents.get(doc) !== state) return;
+                    releaseText = ui.guardTypedText(manager, readerAccess(frame));
+                }).catch(e => logToFile(e.message));
                 const sources = new WeakMap();
                 const intersection = new frame.IntersectionObserver(entries => {
                     for (const entry of entries) {
@@ -1344,6 +1352,7 @@ var ZoteroMarkdownAnnotations = {
                 const unload = event => {
                     if (event && event.target !== doc) return;
                     if (stopNoteClicks) stopNoteClicks();
+                    if (releaseText && !Cu.isDeadWrapper(owner._iframeWindow)) releaseText();
                     win.clearTimeout(idle);
                     doc.removeEventListener('scroll', onScroll, true);
                     doc.removeEventListener('visibilitychange', wake);
@@ -1434,7 +1443,15 @@ var ZoteroMarkdownAnnotations = {
             }
             // PDF annotations are painted on a canvas. Hit-test only on the browser's
             // double-click event, leaving single clicks and native selection untouched.
+            function readerAccess(frame) {
+                return {
+                    waive: Cu.waiveXrays,
+                    define: (target, name, method) => Cu.exportFunction(method, target, {defineAs: name}),
+                    make: value => Cu.waiveXrays(Cu.cloneInto(value, frame))
+                };
+            }
             function watchAnnotationClicks(doc) {
+                const drawing = new Map();
                 const controller = new doc.defaultView.AbortController();
                 const options = {capture: true, signal: controller.signal};
                 function doubleClick(frame, event) {
@@ -1459,11 +1476,22 @@ var ZoteroMarkdownAnnotations = {
                 function attach(frame) {
                     if (frame.matches?.('iframe[src$="pdf/web/viewer.html"]')) {
                         frame.contentDocument?.addEventListener('dblclick', event => doubleClick(frame, event), options);
+                        const internal = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc)?._internalReader;
+                        const view = [internal?._primaryView, internal?._secondaryView].find(v => v?._iframe === Cu.waiveXrays(frame));
+                        if (view && !drawing.has(view)) {
+                            drawing.set(view, ui.installFreeHighlight(view, () => Boolean(Zotero.Prefs.get(freeHighlightPref)),
+                                readerAccess(doc.defaultView)));
+                        }
                     }
                 }
                 doc.addEventListener('load', event => attach(event.target), options);
                 doc.querySelectorAll('iframe').forEach(attach);
-                return () => controller.abort();
+                return () => {
+                    controller.abort();
+                    for (const [view, restore] of drawing) {
+                        if (!Cu.isDeadWrapper(view)) restore();
+                    }
+                };
             }
             function noteButton(node, bar, enabled) {
                 let button = bar.querySelector('.md-detach');
@@ -2024,12 +2052,24 @@ var ZoteroMarkdownAnnotations = {
     }
 };
 
+const freeHighlightPref = 'mdAnnotations.freeHighlight';
+function addFreeHighlightItem({reader, append}) {
+    if (reader.type !== 'pdf' || !['highlight', 'underline'].includes(reader._internalReader?._state.tool.type)) return;
+    const enabled = Boolean(Zotero.Prefs.get(freeHighlightPref));
+    append({
+        label: ZoteroMarkdownAnnotations.tr('自由涂色，不选文字'),
+        checked: enabled,
+        onCommand: () => Zotero.Prefs.set(freeHighlightPref, !enabled)
+    });
+}
+
 function install(data, reason) {}
 function uninstall(data, reason) {}
 function startup(data, reason) {
     ZoteroMarkdownAnnotations.rootURI = data.rootURI;
     ZoteroMarkdownAnnotations.version = data.version;
     mountTypst(data.rootURI);
+    Zotero.Reader.registerEventListener('createColorContextMenu', addFreeHighlightItem, data.id);
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });
     }
@@ -2041,6 +2081,7 @@ function shutdown(data, reason) {
     for (const window of ZoteroMarkdownAnnotations.windows.keys()) {
         onMainWindowUnload({ window });
     }
+    Zotero.Reader.unregisterEventListener('createColorContextMenu', addFreeHighlightItem);
     mountTypst(null);
 }
 function cleanDocument(doc) {
