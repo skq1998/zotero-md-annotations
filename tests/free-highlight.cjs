@@ -216,6 +216,16 @@ region.position.rects = [[330, 360, 450, 380], [300, 320, 450, 360], [300, 300, 
 paper._pushHighlight(items, region);
 assert.deepEqual(plain(items), [{kind: 'rect', rect: [300, 420, 450, 500],
     clip: 'polygon(0% 25%, 20% 25%, 20% 0%, 100% 0%, 100% 75%, 66.667% 75%, 66.667% 100%, 0% 100%)'}]);
+// Redraws reuse the shape instead of reading all coordinates again.
+const [first] = items;
+Object.defineProperty(region.position, 'rects', {configurable: true, get: assert.fail});
+paper._pushHighlight(items, region);
+assert.equal(items[1], first);
+Object.defineProperty(region.position, 'rects', {value: [[330, 360, 450, 380], [300, 320, 450, 360], [300, 300, 400, 320]]});
+// Another color or zoom level is painted anew.
+paper._pushHighlight(items, {...region, color: '#ff6666'});
+assert.notEqual(items[2], first);
+items.length = 1;
 assert.equal(paper._createRectElement(null, items[0]).style.clipPath, items[0].clip);
 items.length = 0;
 paper._pushSelectedOutlines(items, [region]);
