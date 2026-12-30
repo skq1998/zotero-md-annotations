@@ -330,6 +330,10 @@ var ZoteroMarkdownAnnotations = {
                     font-size: 13px; 
                     resize: both !important; /* Allow resizing the text area itself */
                 }
+                /* Zotero saves the innerText of the hidden .renderer copy. Keep
+                   Markdown indentation from collapsing there and in the visible field. */
+                [contenteditable][data-md-rendered="true"],
+                [contenteditable][data-md-rendered="true"] ~ .renderer { white-space: pre-wrap !important; }
                 .my-markdown-rendered-view.md-in-sidebar { 
                     width: 100% !important; 
                     box-sizing: border-box !important; 
@@ -816,7 +820,6 @@ var ZoteroMarkdownAnnotations = {
                     if (e.key !== 'Escape') e.stopPropagation();
                 });
                 const id = node.id;
-                const initial = getNodeRawText(node);
                 node.after(host);
                 node.style.display = 'none';
                 try {
@@ -863,7 +866,9 @@ var ZoteroMarkdownAnnotations = {
                             return false;
                         }
                     }
-                    const editor = state.cm.mount(host, initial, schedule.changed, (element, text) =>
+                    // The native field turns <b>, <i>, <sub> and <sup> into elements, so its
+                    // text would drop them. Edit the stored comment, like the detached window.
+                    const editor = state.cm.mount(host, last, schedule.changed, (element, text) =>
                         renderInto(element, text, element, true));
                     schedule.watch(host);
                     const flush = schedule.flush;
@@ -1155,6 +1160,18 @@ var ZoteroMarkdownAnnotations = {
             }
             function onLoad(event) {
                 if (event.target?.URL?.startsWith('resource://zotero/reader/reader.html')) watch(event.target);
+            }
+            // Zotero moves a loaded reader tab between windows without reloading it.
+            // The source window sees pagehide and the target pageshow: hand it over.
+            function onMove(event) {
+                const doc = event.target;
+                if (!event.persisted || doc === win.document) return;
+                if (event.type === 'pageshow') {
+                    if (doc.URL?.startsWith('resource://zotero/reader/reader.html')) watch(doc);
+                } else if (documents.has(doc)) {
+                    documents.get(doc).unload();
+                    cleanDocument(doc);
+                }
             }
             function watch(doc) {
                 if (documents.has(doc) || !doc.documentElement) return;
@@ -1890,6 +1907,8 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
             win.addEventListener('DOMContentLoaded', onLoad, true);
+            win.addEventListener('pagehide', onMove, true);
+            win.addEventListener('pageshow', onMove, true);
             watch(win.document);
             this.windows.set(win, { dispose() {
                 disposed = true;
@@ -1902,6 +1921,8 @@ var ZoteroMarkdownAnnotations = {
                 typst.dispose();
                 urgent.clear();
                 win.removeEventListener('DOMContentLoaded', onLoad, true);
+                win.removeEventListener('pagehide', onMove, true);
+                win.removeEventListener('pageshow', onMove, true);
                 for (const { unload } of documents.values()) unload();
                 if (frameId !== null) win.cancelAnimationFrame(frameId);
                 if (fastTimer !== null) win.clearTimeout(fastTimer);
@@ -1932,6 +1953,41 @@ function shutdown(data, reason) {
     }
     mountTypst(null);
 }
+function cleanDocument(doc) {
+    if (!doc) return;
+    doc.querySelectorAll('#md-annotations-style, #katex-css').forEach(e => e.remove());
+    doc.querySelectorAll('.my-markdown-rendered-view').forEach(e => {
+        if (e._mdResizeObserver) {
+            try { e._mdResizeObserver.disconnect(); } catch(err) {}
+            delete e._mdResizeObserver;
+        }
+        if (e._mdMutationObserver) {
+            try { e._mdMutationObserver.disconnect(); } catch(err) {}
+            delete e._mdMutationObserver;
+        }
+        e._mdFitObserver?.disconnect();
+        e._mdAnchorObserver?.disconnect();
+        e._mdPopupContainer?.classList.remove('md-auto-popup');
+        e.remove();
+    });
+    doc.querySelectorAll('.md-tools').forEach(e => e.remove());
+    doc.querySelectorAll('[data-md-rendered="true"]').forEach(e => {
+        if (e._mdResizeObserver) {
+            try { e._mdResizeObserver.disconnect(); } catch(err) {}
+            delete e._mdResizeObserver;
+        }
+        if (e._mdMutationObserver) {
+            try { e._mdMutationObserver.disconnect(); } catch(err) {}
+            delete e._mdMutationObserver;
+        }
+        e.classList.remove('md-in-sidebar', 'md-in-popup', 'md-source-editing', 'md-source-only');
+        e.style.removeProperty('--md-source-limit');
+        delete e.dataset.mdRendered;
+        e.style.display = '';
+    });
+    delete doc.katexFontsLoaded;
+    delete doc._mdStyleInjected;
+}
 function onMainWindowUnload({ window: win }) {
     const state = ZoteroMarkdownAnnotations.windows.get(win);
     if (!state) return;
@@ -1943,40 +1999,6 @@ function onMainWindowUnload({ window: win }) {
         let frames = win.document.querySelectorAll('iframe, browser');
         frames.forEach(f => { if(f.contentDocument) docs.push(f.contentDocument); });
         
-        docs.forEach(doc => {
-            if (!doc) return;
-            doc.querySelectorAll('#md-annotations-style, #katex-css').forEach(e => e.remove());
-            doc.querySelectorAll('.my-markdown-rendered-view').forEach(e => {
-                if (e._mdResizeObserver) {
-                    try { e._mdResizeObserver.disconnect(); } catch(err) {}
-                    delete e._mdResizeObserver;
-                }
-                if (e._mdMutationObserver) {
-                    try { e._mdMutationObserver.disconnect(); } catch(err) {}
-                    delete e._mdMutationObserver;
-                }
-                e._mdFitObserver?.disconnect();
-                e._mdAnchorObserver?.disconnect();
-                e._mdPopupContainer?.classList.remove('md-auto-popup');
-                e.remove();
-            });
-            doc.querySelectorAll('.md-tools').forEach(e => e.remove());
-            doc.querySelectorAll('[data-md-rendered="true"]').forEach(e => {
-                if (e._mdResizeObserver) {
-                    try { e._mdResizeObserver.disconnect(); } catch(err) {}
-                    delete e._mdResizeObserver;
-                }
-                if (e._mdMutationObserver) {
-                    try { e._mdMutationObserver.disconnect(); } catch(err) {}
-                    delete e._mdMutationObserver;
-                }
-                e.classList.remove('md-in-sidebar', 'md-in-popup', 'md-source-editing', 'md-source-only');
-                e.style.removeProperty('--md-source-limit');
-                delete e.dataset.mdRendered;
-                e.style.display = '';
-            });
-            delete doc.katexFontsLoaded;
-            delete doc._mdStyleInjected;
-        });
+        docs.forEach(cleanDocument);
     } catch (e) {}
 }
