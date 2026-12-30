@@ -612,8 +612,7 @@ var ZoteroMarkdownAnnotations = {
 
                     let rDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : node.nextElementSibling;
 
-                    const pref = modePref(anno?.libraryID, anno?.key);
-                    if (!pref || !Services.prefs.getBoolPref(pref, false) || !needsPreview(rawSource)) {
+                    if (!anno?.hasTag?.(markdownTag) || !needsPreview(rawSource)) {
                         revisions.delete(row);
                         if (rDiv?.classList.contains('my-markdown-rendered-view')) rDiv.remove();
                         node.style.display = '';
@@ -1014,14 +1013,21 @@ var ZoteroMarkdownAnnotations = {
                 typst.pump();
             }
             const listener = Zotero.Notifier.registerObserver({
-                notify(event, type) {
+                notify(event, type, ids) {
+                    if (type === 'item-tag') {
+                        const changed = new Set(ids.map(id => String(id).split('-')[0]));
+                        for (const row of win.document.querySelectorAll(rowSelector)) {
+                            if (changed.has(String(row.annotation?.id || row.getAttribute('annotation-id')))) enqueue(row);
+                        }
+                        return;
+                    }
                     if (type === 'sync') {
                         if (event === 'start') syncing = true;
                         if (event === 'finish') syncing = false;
                     }
                     wake();
                 }
-            }, ['sync', 'tab'], 'md-annotations');
+            }, ['sync', 'tab', 'item-tag'], 'md-annotations');
             function discover(root) {
                 if (!root?.isConnected || root.closest(own)) return;
                 const main = root.ownerDocument === win.document;
@@ -1100,6 +1106,13 @@ var ZoteroMarkdownAnnotations = {
                     for (const record of records) {
                         const el = record.target.nodeType === 1 ? record.target : record.target.parentElement;
                         if (!el?.isConnected || el.closest(own)) continue;
+                        // Native tag edits, undo and synced changes can leave comment text unchanged.
+                        if (!main && (el.closest('button.tags') ||
+                            [...record.addedNodes, ...record.removedNodes].some(n => n.matches?.('button.tags')))) {
+                            const card = el.closest('.annotation-popup, .preview');
+                            const source = card?.querySelector(editorSelector);
+                            if (source && !source.closest(own)) enqueue(source);
+                        }
                         const row = main && el.closest(rowSelector);
                         const editor = row || el.closest(editorSelector);
                         if (editor) {
@@ -1144,30 +1157,22 @@ var ZoteroMarkdownAnnotations = {
                 doc.defaultView.addEventListener('pagehide', unload);
                 discover(doc.documentElement);
             }
-            // The local switch belongs to a library + annotation key. Never mark up the comment.
-            const modePrefix = 'extensions.zotero.mdAnnotations.markdown.';
-            const temporaryModes = new WeakSet();
+            const markdownTag = '#md';
             const toolbars = new WeakMap();
-            function modePref(libraryID, key) {
-                return libraryID && key ? modePrefix + libraryID + '.' + key : null;
+            // The reader owns pending edits (including annotations not yet saved to Items).
+            // Merge just the tag list through the same undoable path as its own tag UI.
+            function toggleMarkdown(node) {
+                const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === node.ownerDocument);
+                const manager = reader?._internalReader?._annotationManager;
+                const annotation = manager?._getAnnotationByID(node.id);
+                if (!annotation || annotation.readOnly || manager._readOnly) return;
+                const tags = Array.from(annotation.tags || [], tag => ({...tag}));
+                const remaining = tags.filter(tag => tag.name !== markdownTag);
+                if (remaining.length === tags.length) remaining.push({name: markdownTag});
+                manager.updateAnnotations(Components.utils.cloneInto(
+                    [{id: annotation.id, tags: remaining}], reader._iframeWindow
+                ));
             }
-            function editorPref(node) {
-                const state = documents.get(node.ownerDocument);
-                if (!state?.libraryID) {
-                    const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === node.ownerDocument);
-                    if (state) state.libraryID = reader?._item?.libraryID;
-                }
-                return modePref(state?.libraryID, node.id);
-            }
-            function refreshMode(subject, topic, pref) {
-                for (const doc of documents.keys()) {
-                    if (doc === win.document) doc.querySelectorAll(rowSelector).forEach(enqueue);
-                    else doc.querySelectorAll(editorSelector).forEach(node => {
-                        if (!node.closest(own) && editorPref(node) === pref) enqueue(node);
-                    });
-                }
-            }
-            Services.prefs.addObserver(modePrefix, refreshMode);
             function toolbarFor(node) {
                 let bar = toolbars.get(node);
                 if (bar && bar.parentNode === node.parentNode) return bar;
@@ -1183,14 +1188,10 @@ var ZoteroMarkdownAnnotations = {
                 button.addEventListener('click', e => {
                     e.preventDefault();
                     e.stopPropagation();
-                    const pref = editorPref(node);
-                    if (pref) {
-                        if (Services.prefs.getBoolPref(pref, false)) Services.prefs.clearUserPref(pref);
-                        else Services.prefs.setBoolPref(pref, true);
-                    } else {
-                        if (temporaryModes.has(node)) temporaryModes.delete(node);
-                        else temporaryModes.add(node);
-                        enqueue(node);
+                    try {
+                        toggleMarkdown(node);
+                    } catch (error) {
+                        Zotero.logError(error);
                     }
                 });
                 bar.appendChild(button);
@@ -1272,11 +1273,13 @@ var ZoteroMarkdownAnnotations = {
                 let doc = node.ownerDocument || win.document;
                 let viewWin = doc.defaultView || win;
                 const bar = toolbarFor(node);
-                const pref = editorPref(node);
-                const enabled = pref ? Services.prefs.getBoolPref(pref, false) : temporaryModes.has(node);
+                const card = node.closest('.annotation-popup, .preview');
+                const enabled = !!card && Array.from(card.querySelectorAll('button.tags .tag'))
+                    .some(tag => tag.textContent === markdownTag);
                 const choice = bar.firstElementChild;
                 choice.setAttribute('aria-pressed', String(enabled));
-                choice.title = enabled ? '切换到原生文本' : '启用 Markdown';
+                choice.disabled = !card || !node.id || node.getAttribute('contenteditable') === 'false' || card.classList.contains('read-only');
+                choice.title = choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown';
                 if (!enabled) return restoreText(node, bar);
 
                 if (node.dataset.mdRendered === 'true') {
@@ -1644,7 +1647,6 @@ var ZoteroMarkdownAnnotations = {
             watch(win.document);
             this.windows.set(win, { dispose() {
                 disposed = true;
-                Services.prefs.removeObserver(modePrefix, refreshMode);
                 Services.prefs.removeObserver(snippetKey, onRulesChanged);
                 Zotero.Notifier.unregisterObserver(listener);
                 markdown.dispose();
