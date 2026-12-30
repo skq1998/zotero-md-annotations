@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const context = {};
 vm.runInNewContext(fs.readFileSync(path.join(process.argv[2], 'lib/latex-suite.js'), 'utf8'), context);
-const { expand, handle } = context.LatexSuite;
+const { expand, match } = context.LatexSuite;
 assert.equal(expand('$$\nx', 'a'), undefined);
 assert.equal(expand('$$\nx@', 'a').text, '\\alpha ');
 assert.equal(expand('$xs', 'r').text, '^{2}');
@@ -17,10 +17,9 @@ for (const prefix of ['text', '$x$', '\\$5', '$\\text{', '\x60$',
     assert.equal(expand(prefix + '@', 'a'), undefined);
 }
 assert.equal(expand('$\\su', 'm'), undefined);
-for (const guard of ['isComposing', 'ctrlKey', 'metaKey', 'altKey', 'defaultPrevented']) {
-    handle({ [guard]: true, key: 'a' }, null);
-}
-console.log('LaTeX snippets, math boundaries, code, prose and IME guards passed');
+assert.equal(match('$/', '/', '$').text, '\\frac{}{}');
+assert.equal(match('$x', '', '}{').jump, 2);
+console.log('LaTeX snippets, math boundaries, code, prose and built-in matching passed');
 
 for (const script of ['acorn', 'import']) {
     vm.runInNewContext(fs.readFileSync(path.join(process.argv[2], 'lib/snippets', script + '.js'), 'utf8'), context);

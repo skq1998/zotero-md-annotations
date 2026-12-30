@@ -6,7 +6,10 @@
 
 ### PDF 弹窗编辑
 
-点击批注先查看渲染结果。点击右上角四角展开图标（放大编辑）或双击预览，进入居中的编辑框。上方编辑源码，下方在停笔约 160 毫秒后刷新 Markdown、KaTeX 和 Typst 预览。含缺失包的 Typst 代码可能触发下文说明的自动下载。点「仅源码」可关闭预览，点「实时预览」恢复。点收起图标返回小弹窗。侧栏仍使用原有按钮。
+点击批注先查看渲染结果。点击右上角四角展开图标或双击预览，启动居中的 CodeMirror 6 编辑器。单区即时渲染模式下，点击公式或将光标移入标记内部可查看源码，光标移出后恢复排版。点「仅源码」可显示全部标记，点「即时渲染」切回。两种模式共享选区和撤销历史。点收起图标返回小弹窗。侧栏仍使用原有按钮。
+
+- 即时渲染覆盖常见标题、粗体、斜体、删除线、链接文字、行内代码、LaTeX 公式、行内 Typst 和 Typst 代码块。表格等其他语法在编辑时保留源码，收起后查看完整预览。含缺失包的 Typst 内容可能触发下文说明的自动下载。
+- 在小弹窗预览时，滚动当前 PDF 正文会自动关闭弹窗。放大编辑后可以前后翻页对照，编辑器保持居中。手动收起后再次滚动才会关闭。滚动编辑区、公式或另一分栏不会触发关闭。通过 Zotero 原生批注输入事件保存源码，不把编辑器 HTML 或公式图片写入评论。
 
 独立模块 `lib/latex-suite.js` 提供部分 LaTeX Suite 风格快捷输入，默认开启。可在设置中关闭补全或导入自定义规则。可在 Zotero 高级配置编辑器将布尔值 `extensions.zotero.mdAnnotations.latexSuite` 设为 `false`，单独关闭补全。
 
@@ -39,7 +42,7 @@ export default [
 - 每个主窗口按需创建 1–2 个 Markdown / KaTeX Worker 和 1 个 Typst WASM Worker，空闲 60 秒后释放。相同源码合并计算，丢弃已失效的预览。界面按帧分批更新。
 - 两个预览缓存仅在内存中保存，每个最多 128 项，按源码与结果的字符串长度另设上限。插件不把预览写回批注、PDF 或附件。源码仍由 Zotero 按原有设置同步。下载的 Typst 包缓存在本机配置目录，其他设备需单独下载。插件不更改 WebDAV 设置。
 
-Build with `python build.py` and install the generated beta XPI manually in Zotero 11. The beta shares the stable extension ID. Use a separate profile or reinstall the stable XPI to roll back.
+The offline CodeMirror bundle and dependency licenses are included. After editing `editor/`, run `npm ci`, `npm run build` and `node tests/editor.mjs`. Build with `python build.py` and install the generated beta XPI manually in Zotero 11. The beta shares the stable extension ID. Use a separate profile or reinstall the stable XPI to roll back.
 
 ## ⚠️ Maintenance Notice / 维护须知
 
