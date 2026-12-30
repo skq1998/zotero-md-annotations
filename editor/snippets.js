@@ -1,0 +1,101 @@
+import {isolateHistory} from '@codemirror/commands';
+import {EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
+
+function mapField(field, changes) {
+    return {
+        anchor: changes.mapPos(field.anchor, -1), head: changes.mapPos(field.head, 1),
+        mirrors: field.mirrors.map(m => ({
+            anchor: changes.mapPos(m.anchor, -1), head: changes.mapPos(m.head, 1)
+        }))
+    };
+}
+const placeholders = StateEffect.define({
+    map: (points, changes) => points.map(p => mapField(p, changes))
+});
+const session = StateField.define({
+    create: () => [],
+    update(queue, tr) {
+        const change = tr.effects.find(e => e.is(placeholders));
+        if (change) return change.value;
+        if (!queue.length || tr.isUserEvent('undo') || tr.isUserEvent('redo') ||
+            tr.isUserEvent('select.pointer')) return [];
+        const mapped = tr.docChanged ? queue.map(p => mapField(p, tr.changes)) : queue;
+        const cursor = tr.newSelection.main;
+        if (cursor.from < mapped[0].anchor || cursor.to > mapped[0].head) return [];
+        return mapped;
+    }
+});
+
+// Echo edits within the active placeholder in the same history transaction.
+// Never copy changes that span a field boundary or replace the document.
+const mirror = EditorState.transactionFilter.of(tr => {
+    if (!tr.docChanged || tr.isUserEvent('undo') || tr.isUserEvent('redo')) return tr;
+    const field = tr.startState.field(session, false)?.[0];
+    if (!field?.mirrors.length) return tr;
+    let inside = true;
+    tr.changes.iterChangedRanges((a, b) => {
+        if (a < field.anchor || b > field.head) inside = false;
+    });
+    if (!inside) return tr;
+    const mapped = mapField(field, tr.changes);
+    const insert = tr.newDoc.sliceString(mapped.anchor, mapped.head);
+    const changes = mapped.mirrors.map(m => ({from: m.anchor, to: m.head, insert}));
+    return [tr, {changes, sequential: true}];
+});
+
+export const snippetExtensions = [session, mirror];
+
+function groupStops(stops, base) {
+    const groups = [], ids = new Map();
+    for (const stop of stops) {
+        const anchor = base + stop.start;
+        const point = {anchor, head: anchor + stop.length};
+        const existing = ids.get(stop.id);
+        if (existing) existing.mirrors.push(point);
+        else {
+            const field = {...point, mirrors: []};
+            groups.push(field);
+            if (stop.id !== undefined) ids.set(stop.id, field);
+        }
+    }
+    return groups;
+}
+
+export function snippetKey(view, event, suite) {
+    if (!suite || view.composing || event.isComposing || event.keyCode === 229 ||
+        event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return false;
+    const {state} = view, selection = state.selection.main;
+    const tab = event.key === 'Tab' && !event.shiftKey;
+    if (!tab && (event.key.length !== 1 || !suite.accepts(event.key))) return false;
+    if (state.selection.ranges.length !== 1) return false;
+    const pending = state.field(session);
+    const to = selection.to;
+    const before = state.sliceDoc(0, selection.from);
+    if (tab && pending.length > 1 && !(selection.empty && before.endsWith('par'))) {
+        const next = pending.slice(1);
+        view.dispatch({selection: next[0], effects: placeholders.of(next), scrollIntoView: true});
+        return true;
+    }
+    if (!selection.empty && event.key !== '/') return false;
+    const after = state.sliceDoc(to, to + 128);
+    const edit = suite.match(before, tab ? '' : event.key, after, state.sliceDoc(selection.from, to));
+    if (!edit) return false;
+    if (edit.jump) {
+        view.dispatch({selection: {anchor: to + edit.jump}, scrollIntoView: true});
+        return true;
+    }
+    const from = to - edit.remove;
+    const extra = edit.extra || [];
+    const changes = state.changes([{from, to, insert: edit.text}, ...extra]);
+    const base = extra.reduce((pos, c) => pos + (c.from < from ? c.insert.length : 0), from);
+    const points = groupStops(edit.stops || [], base);
+    const caret = base + edit.text.length - (edit.back || 0);
+    const spec = {changes, selection: points[0] || {anchor: caret},
+        annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')], scrollIntoView: true};
+    if (points.length) {
+        for (const point of pending.slice(1)) points.push(mapField(point, changes));
+        spec.effects = placeholders.of(points);
+    }
+    view.dispatch(spec);
+    return true;
+}

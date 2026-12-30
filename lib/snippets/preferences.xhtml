@@ -4,6 +4,8 @@
   <p>每行一个触发词，空格后写替换内容。输入最后一个字符时展开。$0 是光标起点，按 Tab 依次跳到 $1、$2。命令末尾的空格会保留。</p>
   <p>用 <code>re:([a-z])check \check{[[0]]}</code> 定义正则规则。输入 xcheck 得到 \check{x}。[[0]] 引用第一个捕获组，$0 仍是光标位置。</p>
   <h3>LaTeX</h3>
+  <p>在 Markdown 正文输入 mk 插入行内公式，dm 插入独立公式。Tab 依次切换占位符、跳出括号和公式。在公式中输入 par 后按 Tab 插入偏导数，parn 可联动修改阶数。</p>
+  <p>用 <code>${0:n}</code> 指定默认值 n，重复使用 <code>$0</code> 同步填入相同内容。</p>
   <p>自动下标 x12、分式 (a+b)/ 和后缀 xhat 内置于编辑器。选中公式的一部分后按 / 可将其作为分子。</p>
   <p>在 $…$ 或 $$…$$ 内使用。例如 <code>ff \frac{$0}{$1}$2</code></p>
   <textarea id="md-latex" rows="9" spellcheck="false" aria-label="LaTeX 规则" style="display:block;width:100%;box-sizing:border-box;font:13px monospace;margin:8px 0"></textarea>
