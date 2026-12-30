@@ -1,6 +1,7 @@
 import {EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
 import {EditorView, keymap} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
+import {layout} from './layout.js';
 import {preview, sourceMode} from './preview.js';
 
 const placeholders = StateEffect.define();
@@ -63,7 +64,9 @@ export function mount(parent, source, save, render) {
             })
         ]
     });
+    const controls = layout(parent, parent.closest('.annotation-popup'));
     return {
+        fit: controls.fit,
         setSource(enabled) {
             view.dispatch({effects: sourceMode.of(enabled), scrollIntoView: true});
             view.focus();
@@ -71,6 +74,6 @@ export function mount(parent, source, save, render) {
         handle: (event, suite) => snippetKey(view, event, suite),
         focus: () => view.focus(),
         text: () => view.state.doc.toString(),
-        destroy: () => view.destroy()
+        destroy() { controls.destroy(); view.destroy(); }
     };
 }

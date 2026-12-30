@@ -361,10 +361,10 @@ var ZoteroMarkdownAnnotations = {
                 .comment .editor:has(> .md-toggle-btn) > .editor-toolbar { display: none !important; }
                 /* Keep Zotero's inline anchor and the user's preview size intact. */
                 .annotation-popup:has(.md-source-editing) {
-                    inset: 50% auto auto 50% !important;
-                    transform: translate(-50%, -50%) !important;
+                    inset: var(--md-top, 50%) auto auto var(--md-left, 50%) !important;
+                    transform: var(--md-transform, translate(-50%, -50%)) !important;
                     translate: none !important;
-                    width: min(680px, calc(100% - 24px)) !important;
+                    width: min(var(--md-edit-width, 680px), calc(100% - 24px)) !important;
                     min-width: 0 !important;
                     max-width: none !important;
                     max-height: calc(100% - 24px) !important;
@@ -383,8 +383,26 @@ var ZoteroMarkdownAnnotations = {
                     padding: 12px !important;
                     overflow-wrap: anywhere;
                 }
+                .md-grip {
+                    position: absolute; z-index: 9998; cursor: grab; touch-action: none;
+                    padding: 0; border: 0; border-radius: 4px; background: transparent;
+                    color: inherit; opacity: .58; user-select: none;
+                }
+                .md-grip:hover, .md-grip:active, .md-grip:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+                .md-drag { top: -24px; height: 22px; left: 50%; width: clamp(32px, 30%, 152px); transform: translateX(-50%); }
+                .md-drag:active { cursor: grabbing; }
+                .md-drag::before {
+                    content: ''; display: block; margin: auto; width: 30px; height: 10px;
+                    background: radial-gradient(circle, currentColor 1.2px, transparent 1.35px) center / 5px 5px;
+                }
+                .md-size { bottom: 1px; right: 1px; width: 20px; height: 20px; cursor: nwse-resize; }
+                .md-size::before {
+                    content: ''; display: block; margin: auto; width: 14px; height: 14px;
+                    background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4.5px);
+                    clip-path: polygon(0 100%, 100% 0, 100% 100%);
+                }
                 .md-cm {
-                    height: clamp(180px, 64vh, 560px);
+                    height: var(--md-edit-height, clamp(180px, 64vh, 560px));
                     max-height: var(--md-source-limit);
                     min-width: 0;
                     overflow: hidden;
@@ -778,6 +796,7 @@ var ZoteroMarkdownAnnotations = {
                 const chrome = popup.scrollHeight - host.offsetHeight;
                 const available = popup.parentElement.clientHeight - chrome - 24;
                 host.style.setProperty('--md-source-limit', Math.max(48, available) + 'px');
+                live.get(node)?.editor.fit();
             }
             function configurePopup(element) {
                 const view = element.parentElement;
@@ -818,7 +837,7 @@ var ZoteroMarkdownAnnotations = {
             // Observe reader chrome, never the nested PDF page/text-layer documents.
             const editorSelector = '.comment [contenteditable], [data-testid="annotation-comment"]';
             const rowSelector = 'annotation-row, [annotation-id]';
-            const own = '.my-markdown-rendered-view, .md-toggle-btn, .md-cm';
+            const own = '.my-markdown-rendered-view, .md-toggle-btn, .md-cm, .md-grip';
             const documents = new Map();
             const visible = new WeakSet();
             const popups = new WeakSet();
