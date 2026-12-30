@@ -1063,6 +1063,7 @@ var ZoteroMarkdownAnnotations = {
                 if (documents.has(doc) || !doc.documentElement) return;
                 const main = doc === win.document;
                 const frame = doc.defaultView;
+                const stopNoteClicks = !main && watchNoteClicks(doc);
                 const sources = new WeakMap();
                 const intersection = new frame.IntersectionObserver(entries => {
                     for (const entry of entries) {
@@ -1142,6 +1143,7 @@ var ZoteroMarkdownAnnotations = {
                     }
                 });
                 const unload = () => {
+                    if (stopNoteClicks) stopNoteClicks();
                     win.clearTimeout(idle);
                     doc.removeEventListener('scroll', onScroll, true);
                     doc.removeEventListener('visibilitychange', wake);
@@ -1164,13 +1166,84 @@ var ZoteroMarkdownAnnotations = {
             }
             // Detached notes share the worker queues, but never depend on the popup DOM.
             const notes = new Map();
-            function noteContext(node) {
-                const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === node.ownerDocument);
+            function editableNote(reader, key) {
                 if (reader?.type !== 'pdf') return;
                 const manager = reader._internalReader?._annotationManager;
-                const annotation = manager?._getAnnotationByID(node.id);
+                const annotation = manager?._getAnnotationByID(key);
                 if (annotation?.type !== 'note' || annotation.readOnly || manager._readOnly) return;
-                return {reader, annotation};
+                return annotation;
+            }
+            function noteContext(node) {
+                const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === node.ownerDocument);
+                const annotation = editableNote(reader, node.id);
+                if (annotation) return {reader, annotation};
+            }
+            function openNoteWindow(reader, annotation, view) {
+                const closePopup = () => {
+                    if (view?._annotationPopup?.annotation?.id === annotation.id) view._onSetAnnotationPopup();
+                };
+                const id = reader.itemID + ':' + annotation.id;
+                const existing = notes.get(id);
+                if (existing && !Cu.isDeadWrapper(existing) && !existing.closed) {
+                    existing.focus();
+                    closePopup();
+                    return;
+                }
+                const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile};
+                Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
+                const child = api.openNote(reader, annotation, {
+                    url: 'resource://' + typstHost + '/note.xhtml',
+                    mount(doc, host, initial, save) {
+                        injectStyle(doc);
+                        const frame = doc.defaultView;
+                        const cm = loadEditor(frame);
+                        const editor = cm.mount(host, initial, save, (element, text) =>
+                            renderInto(element, text, element, true));
+                        live.set(host, {host, editor});
+                        frame.addEventListener('keydown', onSnippet, true);
+                        frame.addEventListener('unload', () => {
+                            live.delete(host);
+                            editor.destroy();
+                        }, {once: true});
+                        return editor;
+                    },
+                    ready: closePopup,
+                    release: () => { if (notes.get(id) === child) notes.delete(id); }
+                });
+                notes.set(id, child);
+            }
+            // PDF annotations are painted on a canvas. Hit-test only on the browser's
+            // double-click event, leaving single clicks and native selection untouched.
+            function watchNoteClicks(doc) {
+                const controller = new doc.defaultView.AbortController();
+                const options = {capture: true, signal: controller.signal};
+                function doubleClick(frame, event) {
+                    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                        !event.target.closest?.('#viewerContainer') || event.target.closest('textarea, input, [contenteditable]')) return;
+                    const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc);
+                    if (reader?.type !== 'pdf') return;
+                    const internal = reader._internalReader;
+                    const view = frame.closest('.secondary-view') ? internal?._activeSecondaryView : internal?._activePrimaryView;
+                    if (!view?.pointerEventToPosition) return;
+                    const {clientX, clientY} = event;
+                    const position = view.pointerEventToPosition(Cu.cloneInto({clientX, clientY}, reader._iframeWindow));
+                    if (!position) return;
+                    const hit = view.getSelectableAnnotations(position)?.[0];
+                    if (hit?.type !== 'note') return;
+                    const annotation = editableNote(reader, hit.id);
+                    if (!annotation || !Array.from(annotation.tags || []).some(tag => tag.name === '#md-note')) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openNoteWindow(reader, annotation, view);
+                }
+                function attach(frame) {
+                    if (frame.matches?.('iframe[src$="pdf/web/viewer.html"]')) {
+                        frame.contentDocument?.addEventListener('dblclick', event => doubleClick(frame, event), options);
+                    }
+                }
+                doc.addEventListener('load', event => attach(event.target), options);
+                doc.querySelectorAll('iframe').forEach(attach);
+                return () => controller.abort();
             }
             function noteButton(node, bar, enabled) {
                 let button = bar.querySelector('.md-detach');
@@ -1194,38 +1267,7 @@ var ZoteroMarkdownAnnotations = {
                     const {reader, annotation} = context;
                     const view = node.closest('.secondary-view') ? reader._internalReader._activeSecondaryView :
                         reader._internalReader._activePrimaryView;
-                    const closePopup = () => {
-                        if (view?._annotationPopup?.annotation?.id === annotation.id) view._onSetAnnotationPopup();
-                    };
-                    const id = reader.itemID + ':' + annotation.id;
-                    const existing = notes.get(id);
-                    if (existing && !Cu.isDeadWrapper(existing) && !existing.closed) {
-                        existing.focus();
-                        closePopup();
-                        return;
-                    }
-                    const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile};
-                    Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
-                    const child = api.openNote(reader, annotation, {
-                        url: 'resource://' + typstHost + '/note.xhtml',
-                        mount(doc, host, initial, save) {
-                            injectStyle(doc);
-                            const frame = doc.defaultView;
-                            const cm = loadEditor(frame);
-                            const editor = cm.mount(host, initial, save, (element, text) =>
-                                renderInto(element, text, element, true));
-                            live.set(host, {host, editor});
-                            frame.addEventListener('keydown', onSnippet, true);
-                            frame.addEventListener('unload', () => {
-                                live.delete(host);
-                                editor.destroy();
-                            }, {once: true});
-                            return editor;
-                        },
-                        ready: closePopup,
-                        release: () => { if (notes.get(id) === child) notes.delete(id); }
-                    });
-                    notes.set(id, child);
+                    openNoteWindow(reader, annotation, view);
                 });
                 bar.insertBefore(button, bar.querySelector('.md-mode'));
             }
