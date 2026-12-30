@@ -2,7 +2,18 @@
 
 ## v1.0-performance · Zotero 11.x only
 
-本分支是 Zotero 11 专用测试版。普通文字保留原生显示，检测到可能的 Markdown、LaTeX 或 Typst 语法时才准备预览。仍可切换源码编辑。
+本分支是 Zotero 11 专用测试版。普通文字保留原生显示，检测到可能的 Markdown、LaTeX 或 Typst 语法时才准备预览。
+
+### PDF 弹窗编辑
+
+点击批注先查看渲染结果。点击右上角四角展开图标（放大编辑）或双击预览，进入居中的编辑框。上方编辑源码，下方在停笔约 160 毫秒后刷新 Markdown、KaTeX 和 Typst 预览。含缺失包的 Typst 代码可能触发下文说明的自动下载。点「仅源码」可关闭预览，点「实时预览」恢复。点收起图标返回小弹窗。侧栏仍使用原有按钮。
+
+独立模块 `lib/latex-suite.js` 提供部分 LaTeX Suite 风格快捷输入，默认开启。它不加载 Obsidian 插件或其自定义片段。可在 Zotero 高级配置编辑器将布尔值 `extensions.zotero.mdAnnotations.latexSuite` 设为 `false`，单独关闭补全。
+
+- 在放大编辑框的 `$…$` 或 `$$…$$` 内输入 `//` 插入分式，Tab 从分子跳到分母，再按一次跳出右花括号。
+- `sq` 插入根号，`sr` 和 `cb` 分别插入平方和立方，`@a` 和 `@b` 分别插入 α 和 β 的 LaTeX 命令。
+
+### 调度与缓存
 
 - 优先处理批注弹窗。侧栏只处理进入可视区域的批注，滚动停止 120 毫秒后恢复后台调度。收到 Zotero 同步开始通知时暂停侧栏调度，结束后恢复。已启动的任务可以完成。
 - 每个主窗口按需创建 1–2 个 Markdown / KaTeX Worker 和 1 个 Typst WASM Worker，空闲 60 秒后释放。相同源码合并计算，丢弃已失效的预览。界面按帧分批更新。
@@ -83,8 +94,8 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
    打开 Zotero，进入 `工具 -> 附加组件`。
 3. Click the gear icon and select `Install Add-on From File...`, then choose the downloaded `.xpi`.
    点击右上角齿轮图标，选择 `从文件安装附加组件...`，选择下载的 `.xpi` 文件即可。
-4. Open any PDF, add a Markdown comment, and you will see a `MD Preview` / `源码编辑` toggle button at the bottom of the box.
-   打开任意 PDF，添加含 Markdown 的批注，你会发现批注框底部多出了一个 `MD预览` / `源码编辑` 的切换按钮。
+4. Open a Markdown annotation in a PDF and click the expand icon for live editing.
+   在 PDF 中点击含 Markdown 的批注，再点四角展开图标进入实时预览编辑。
 
 ## Automatic updates / 自动更新
 
