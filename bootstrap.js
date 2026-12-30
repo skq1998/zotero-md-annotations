@@ -1395,8 +1395,6 @@ var ZoteroMarkdownAnnotations = {
                 bar.insertBefore(button, bar.querySelector('.md-mode'));
             }
             const markdownTag = '#md';
-            // Requested mode by annotation ID, so focus follows only a user's toggle.
-            const focusAfterToggle = new Map();
             const toolbars = new WeakMap();
             // The reader owns pending edits (including annotations not yet saved to Items).
             // Merge just the tag list through the same undoable path as its own tag UI.
@@ -1408,10 +1406,24 @@ var ZoteroMarkdownAnnotations = {
                 if (!annotation || annotation.readOnly || manager._readOnly) return;
                 const tags = Array.from(annotation.tags || [], tag => ({...tag}));
                 const remaining = tags.filter(tag => tag.name !== markdownTag);
-                if (remaining.length === tags.length) remaining.push({name: markdownTag});
+                const enabling = remaining.length === tags.length;
+                if (enabling) remaining.push({name: markdownTag});
                 manager.updateAnnotations(Components.utils.cloneInto(
                     [{id: annotation.id, tags: remaining}], reader._iframeWindow
                 ));
+                // React updates the tag buttons later. Hand focus to this exact editor
+                // before returning to the event loop, even if another card shares its ID.
+                const current = manager._getAnnotationByID(annotation.id);
+                if (!node.isConnected || node.id !== annotation.id || !current ||
+                    !!current.tags?.some(tag => tag.name === markdownTag) !== enabling) return;
+                // Match Zotero's own onUpdateAnnotations. Its capture handler may run
+                // before ours and can delete a freshly selected empty annotation.
+                const internal = reader._internalReader;
+                if (internal._state?.selectedAnnotationIDs?.includes(node.id) &&
+                    internal._enableAnnotationDeletionFromComment === true) {
+                    internal._enableAnnotationDeletionFromComment = false;
+                }
+                processEditor(node, popups.has(node), enabling);
             }
             function toolbarFor(node) {
                 let bar = toolbars.get(node);
@@ -1429,7 +1441,6 @@ var ZoteroMarkdownAnnotations = {
                     e.preventDefault();
                     e.stopPropagation();
                     try {
-                        focusAfterToggle.set(node.id, button.getAttribute('aria-pressed') !== 'true');
                         toggleMarkdown(node);
                     } catch (error) {
                         Zotero.logError(error);
@@ -1492,13 +1503,13 @@ var ZoteroMarkdownAnnotations = {
             function setToggle(button, editing) {
                 if (button) button.innerText = editing ? 'MD预览' : '源码编辑';
             }
-            function processEditor(node, inPopup) {
+            function processEditor(node, inPopup, toggled) {
                 let doc = node.ownerDocument || win.document;
                 let viewWin = doc.defaultView || win;
                 const bar = toolbarFor(node);
                 const card = node.closest('.annotation-popup, .preview');
-                const enabled = !!card && Array.from(card.querySelectorAll('button.tags .tag'))
-                    .some(tag => tag.textContent === markdownTag);
+                const enabled = toggled ?? (!!card && Array.from(card.querySelectorAll('button.tags .tag'))
+                    .some(tag => tag.textContent === markdownTag));
                 const choice = bar.firstElementChild;
                 choice.setAttribute('aria-pressed', String(enabled));
                 choice.disabled = !card || !node.id || node.getAttribute('contenteditable') === 'false' || card.classList.contains('read-only');
@@ -1506,8 +1517,7 @@ var ZoteroMarkdownAnnotations = {
                 if (inPopup) noteButton(node, bar, !choice.disabled);
                 if (!enabled) {
                     restoreText(node, bar);
-                    if (focusAfterToggle.get(node.id) === false) {
-                        focusAfterToggle.delete(node.id);
+                    if (toggled === false) {
                         // Without focus, Backspace would reach the reader and delete the annotation.
                         node.focus({ preventScroll: true });
                         const selection = viewWin.getSelection();
@@ -1795,10 +1805,7 @@ var ZoteroMarkdownAnnotations = {
                                 fitSource(node);
                                 state.editor.focus(hint);
                             }
-                            if (focusAfterToggle.get(node.id)) {
-                                focusAfterToggle.delete(node.id);
-                                win.setTimeout(() => { if (node.isConnected) edit({}); }, 0);
-                            }
+                            if (toggled) edit({});
                             renderedDiv.addEventListener('click', e => {
                                 // Gecko may dispatch a click after releasing the native resize grip.
                                 if (renderedDiv._mdResizePress && e.detail) {
@@ -1824,8 +1831,7 @@ var ZoteroMarkdownAnnotations = {
                             return;
                         }
                         if (!toggleBtn) return;
-                        if (focusAfterToggle.get(node.id)) {
-                            focusAfterToggle.delete(node.id);
+                        if (toggled) {
                             // protectDelete covers the preview. An empty comment stays editable.
                             (renderedDiv.style.display === 'none' ? node : renderedDiv).focus({ preventScroll: true });
                         }
