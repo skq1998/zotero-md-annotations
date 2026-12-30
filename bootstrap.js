@@ -358,6 +358,30 @@ var ZoteroMarkdownAnnotations = {
                     line-height: 1.5; 
                     resize: none !important; 
                 }
+                /* Keep long math and tables inside the selected card without clipping its height. */
+                annotation-items-pane annotation-row .body { min-width: 0; }
+                annotation-items-pane .md-in-library-sidebar {
+                    box-sizing: border-box;
+                    max-width: 100%;
+                    min-width: 0;
+                    overflow-wrap: anywhere;
+                    white-space: normal;
+                    user-select: text;
+                }
+                annotation-items-pane .md-in-library-sidebar :is(h1,h2,h3,h4,h5,h6) {
+                    margin: .55em 0 .25em;
+                    font-size: 1.12em;
+                    line-height: 1.35;
+                }
+                annotation-items-pane .md-in-library-sidebar > :first-child { margin-top: 0; }
+                annotation-items-pane .md-in-library-sidebar :is(.katex-display,pre,table) {
+                    display: block;
+                    max-width: 100%;
+                    overflow-x: auto;
+                    padding-block: 3px;
+                    overflow-wrap: normal;
+                }
+                annotation-items-pane .md-in-library-sidebar .md-typst img { max-width: 100%; }
                 annotation-row .my-markdown-rendered-view p, .annotation-row .my-markdown-rendered-view p, .my-markdown-rendered-view.md-in-library-sidebar p { margin: 0.3em 0 !important; }
                 annotation-row .my-markdown-rendered-view ol, annotation-row .my-markdown-rendered-view ul, .annotation-row .my-markdown-rendered-view ol, .annotation-row .my-markdown-rendered-view ul, .my-markdown-rendered-view.md-in-library-sidebar ol, .my-markdown-rendered-view.md-in-library-sidebar ul { margin: 0.3em 0 !important; padding-left: 14px !important; }
                 .comment .editor:has(> .md-tools .md-toggle-btn) { position: relative; }
@@ -956,8 +980,17 @@ var ZoteroMarkdownAnnotations = {
             const documents = new Map();
             const visible = new WeakSet();
             const popups = new WeakSet();
+            const selectedCards = new WeakSet();
             const urgent = new Set();
             const pending = new Set();
+            function queueVisible(node) {
+                if (node.ownerDocument === win.document && node.closest('annotation-items-pane')) {
+                    selectedCards.add(node);
+                    urgent.add(node);
+                } else {
+                    pending.add(node);
+                }
+            }
             let disposed = false;
             let syncing = Boolean(Zotero.Sync.Runner.syncInProgress);
             let frameId = null;
@@ -969,7 +1002,7 @@ var ZoteroMarkdownAnnotations = {
                 }
                 if (!state || !node.isConnected) return -1;
                 if (doc.hidden || (state.tab && win.Zotero_Tabs?.selectedID !== state.tab)) return Infinity;
-                if (popups.has(node) || explicit) return 0;
+                if (popups.has(node) || explicit || (selectedCards.has(node) && visible.has(node))) return 0;
                 if (!visible.has(node) || syncing || state.scrolling) return Infinity;
                 return 1;
             }
@@ -1064,7 +1097,7 @@ var ZoteroMarkdownAnnotations = {
                         state.intersection.observe(target);
                     }
                     if (!visible.has(node)) return;
-                    pending.add(node);
+                    queueVisible(node);
                 }
                 wake();
             }
@@ -1073,11 +1106,13 @@ var ZoteroMarkdownAnnotations = {
                 const deadline = win.performance.now() + 3;
                 for (const rank of [0, 1]) {
                     const queue = rank === 0 ? urgent : pending;
+                    // A reused card may have both a queued DOM update and a cached
+                    // result. Clear its pending flag before checking paint eligibility.
+                    if (processBatch(queue, deadline)) wake();
                     if (!markdown.paint(rank, deadline) || !typst.paint(rank, deadline)) {
                         wake();
                         break;
                     }
-                    if (processBatch(queue, deadline)) wake();
                 }
                 markdown.pump();
                 typst.pump();
@@ -1151,9 +1186,10 @@ var ZoteroMarkdownAnnotations = {
                         if (!source) continue;
                         if (entry.isIntersecting && entry.target.isConnected) {
                             visible.add(source);
-                            pending.add(source);
+                            queueVisible(source);
                         } else {
                             visible.delete(source);
+                            if (selectedCards.delete(source)) urgent.delete(source);
                             pending.delete(source);
                             if (!entry.target.isConnected) {
                                 intersection.unobserve(entry.target);
