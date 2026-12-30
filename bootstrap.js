@@ -1395,7 +1395,8 @@ var ZoteroMarkdownAnnotations = {
                 bar.insertBefore(button, bar.querySelector('.md-mode'));
             }
             const markdownTag = '#md';
-            const startEditing = new Set();
+            // Requested mode by annotation ID, so focus follows only a user's toggle.
+            const focusAfterToggle = new Map();
             const toolbars = new WeakMap();
             // The reader owns pending edits (including annotations not yet saved to Items).
             // Merge just the tag list through the same undoable path as its own tag UI.
@@ -1428,7 +1429,7 @@ var ZoteroMarkdownAnnotations = {
                     e.preventDefault();
                     e.stopPropagation();
                     try {
-                        if (button.getAttribute('aria-pressed') !== 'true' && node.closest('.annotation-popup')) startEditing.add(node.id);
+                        focusAfterToggle.set(node.id, button.getAttribute('aria-pressed') !== 'true');
                         toggleMarkdown(node);
                     } catch (error) {
                         Zotero.logError(error);
@@ -1503,7 +1504,18 @@ var ZoteroMarkdownAnnotations = {
                 choice.disabled = !card || !node.id || node.getAttribute('contenteditable') === 'false' || card.classList.contains('read-only');
                 choice.title = choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown';
                 if (inPopup) noteButton(node, bar, !choice.disabled);
-                if (!enabled) return restoreText(node, bar);
+                if (!enabled) {
+                    restoreText(node, bar);
+                    if (focusAfterToggle.get(node.id) === false) {
+                        focusAfterToggle.delete(node.id);
+                        // Without focus, Backspace would reach the reader and delete the annotation.
+                        node.focus({ preventScroll: true });
+                        const selection = viewWin.getSelection();
+                        selection.selectAllChildren(node);
+                        selection.collapseToEnd();
+                    }
+                    return;
+                }
 
                 if (node.dataset.mdRendered === 'true') {
                     let renderedDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : null;
@@ -1783,7 +1795,10 @@ var ZoteroMarkdownAnnotations = {
                                 fitSource(node);
                                 state.editor.focus(hint);
                             }
-                            if (startEditing.delete(node.id)) win.setTimeout(() => { if (node.isConnected) edit({}); }, 0);
+                            if (focusAfterToggle.get(node.id)) {
+                                focusAfterToggle.delete(node.id);
+                                win.setTimeout(() => { if (node.isConnected) edit({}); }, 0);
+                            }
                             renderedDiv.addEventListener('click', e => {
                                 // Gecko may dispatch a click after releasing the native resize grip.
                                 if (renderedDiv._mdResizePress && e.detail) {
@@ -1809,6 +1824,11 @@ var ZoteroMarkdownAnnotations = {
                             return;
                         }
                         if (!toggleBtn) return;
+                        if (focusAfterToggle.get(node.id)) {
+                            focusAfterToggle.delete(node.id);
+                            // protectDelete covers the preview. An empty comment stays editable.
+                            (renderedDiv.style.display === 'none' ? node : renderedDiv).focus({ preventScroll: true });
+                        }
                         innerDiv.addEventListener('dblclick', (e) => {
                             e.stopPropagation();
                             if (renderedDiv.style.display !== 'none' && !toggleBtn.hidden) {
