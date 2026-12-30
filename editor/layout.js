@@ -47,7 +47,8 @@ export function layout(host, popup) {
         handle.className = resize ? 'md-grip md-size' : 'md-grip md-drag';
         handle.title = resize ? '拖动调整宽高' : '拖动移动 · 双击恢复默认大小并居中';
         handle.setAttribute('aria-label', handle.title);
-        host.after(handle);
+        if (resize) host.after(handle);
+        else host.parentElement.querySelector('.md-tools').appendChild(handle);
         let drag;
         handle.addEventListener('pointerdown', e => {
             if (e.button !== 0 || finishDrag) return;

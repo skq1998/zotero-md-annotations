@@ -1,5 +1,5 @@
 import {EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
-import {EditorView, keymap} from '@codemirror/view';
+import {EditorView, keymap, runScopeHandlers} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {layout} from './layout.js';
 import {preview, sourceMode} from './preview.js';
@@ -53,11 +53,12 @@ function snippetKey(view, event, suite) {
 }
 
 export function mount(parent, source, save, render) {
+    const field = preview(render);
     const view = new EditorView({
         parent, doc: source,
         extensions: [
             history(), keymap.of([...historyKeymap, ...defaultKeymap]),
-            EditorView.lineWrapping, stops, preview(render),
+            EditorView.lineWrapping, stops, field,
             EditorView.contentAttributes.of({'aria-label': 'Markdown 批注', spellcheck: 'false'}),
             EditorView.updateListener.of(update => {
                 if (update.docChanged) save(update.state.doc.toString());
@@ -72,7 +73,26 @@ export function mount(parent, source, save, render) {
             view.focus();
         },
         handle: (event, suite) => snippetKey(view, event, suite),
-        focus: () => view.focus(),
+        deleteKey(event) {
+            if (!view.composing) runScopeHandlers(view, event, 'editor');
+        },
+        focus(hint) {
+            if (hint) {
+                let position = source.length;
+                if (hint.index >= 0) {
+                    let index = 0;
+                    view.state.field(field).ranges.between(0, source.length, (from, to, deco) => {
+                        if (deco.spec.widget && index++ === hint.index) position = from + deco.spec.widget.offset;
+                    });
+                } else if (hint.text) {
+                    const start = source.indexOf(hint.text);
+                    if (start >= 0) position = start + hint.offset;
+                }
+                view.dispatch({selection: {anchor: position}, scrollIntoView: true});
+            }
+            view.focus();
+            view.requestMeasure();
+        },
         text: () => view.state.doc.toString(),
         destroy() { controls.destroy(); view.destroy(); }
     };

@@ -29,6 +29,11 @@ class Formula extends WidgetType {
         Object.assign(this, {source, block, render});
     }
     eq(other) { return this.source === other.source && this.block === other.block; }
+    get offset() {
+        return this.source.startsWith('$$') ? 2 :
+            /^(?:\x60{3}|~{3})/.test(this.source) ? this.source.indexOf('\n') + 1 :
+            this.source.startsWith('\x60typst:') ? 7 : 1;
+    }
     toDOM(view) {
         const element = view.dom.ownerDocument.createElement(this.block ? 'div' : 'span');
         element.className = 'cm-md-formula';
@@ -38,10 +43,7 @@ class Formula extends WidgetType {
             event.preventDefault();
             event.stopPropagation();
             const pos = view.posAtDOM(element);
-            const offset = this.source.startsWith('$$') ? 2 :
-                this.source.startsWith('\x60\x60\x60') ? this.source.indexOf('\n') + 1 :
-                this.source.startsWith('\x60typst:') ? 7 : 1;
-            view.dispatch({selection: {anchor: pos + offset}, scrollIntoView: true});
+            view.dispatch({selection: {anchor: pos + this.offset}, scrollIntoView: true});
             view.focus();
         });
         this.render(element, this.source);

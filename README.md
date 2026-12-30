@@ -2,18 +2,20 @@
 
 ## v1.0-performance · Zotero 11.x only
 
-本分支是 Zotero 11 专用测试版。普通文字保留原生显示，检测到可能的 Markdown、LaTeX 或 Typst 语法时才准备预览。
+本分支是 Zotero 11 专用测试版。批注默认使用 Zotero 原生文本编辑和显示。已有批注也默认使用文本模式。
 
 ### PDF 弹窗编辑
 
-点击批注先查看渲染结果。点击右上角四角展开图标或双击预览，启动居中的 CodeMirror 6 编辑器。单区即时渲染模式下，点击公式或将光标移入标记内部可查看源码，光标移出后恢复排版。点「仅源码」可显示全部标记，点「即时渲染」切回。两种模式共享选区和撤销历史。点收起图标返回小弹窗。侧栏仍使用原有按钮。
+点击批注或展开阅读器侧栏卡片，在页码下方点 **MD** 启用这一条批注的 Markdown 预览。按钮高亮时再点一次，恢复原生文本。选择按文库和批注记录在本机配置中，不写入批注正文，也不通过 Zotero 或 WebDAV 同步。没有选中 MD 的批注不启动 Markdown、LaTeX 或 Typst 渲染。
 
-- 即时渲染覆盖常见标题、粗体、斜体、删除线、链接文字、行内代码、LaTeX 公式、行内 Typst 和 Typst 代码块。表格等其他语法在编辑时保留源码，收起后查看完整预览。含缺失包的 Typst 内容可能触发下文说明的自动下载。
-- 在小弹窗预览时，滚动当前 PDF 正文会自动关闭弹窗。放大编辑后可以前后翻页对照。拖动顶部点阵移动窗口，拖动右下角斜纹调整宽度和高度。翻页和切换模式会保留当前布局。双击点阵可恢复默认大小并居中，收起后不保存布局。手动收起后再次滚动才会关闭。滚动编辑区、公式或另一分栏不会触发关闭。通过 Zotero 原生批注输入事件保存源码，不把编辑器 HTML 或公式图片写入评论。
+启用 MD 后，单击弹窗中的正文或公式即可在原处进入 CodeMirror 6 编辑。右侧的四角图标用于放大和收起，两个尺寸共用同一个编辑器。单区即时渲染模式下，点击公式或将光标移入标记内部可查看源码，光标移出后恢复排版。点「仅源码」可显示全部标记，点「即时渲染」切回。两种模式共享选区和撤销历史。点收起图标返回小弹窗继续编辑。侧栏仍使用原有按钮。
+
+- 即时渲染覆盖常见标题、粗体、斜体、删除线、链接文字、行内代码、LaTeX 公式、行内 Typst 和 Typst 代码块。表格等其他语法在编辑时保留源码，关闭并重新打开批注可查看完整预览。含缺失包的 Typst 内容可能触发下文说明的自动下载。
+- 在小弹窗预览或编辑时，滚动当前 PDF 正文会自动关闭弹窗。放大编辑后可以前后翻页对照。拖动顶部点阵移动窗口，拖动右下角斜纹调整宽度和高度。翻页和切换模式会保留当前布局。双击点阵可恢复默认大小并居中，收起后不保存布局。手动收起后再次滚动才会关闭。滚动编辑区、公式或另一分栏不会触发关闭。通过 Zotero 原生批注输入事件保存源码，不把编辑器 HTML 或公式图片写入评论。
 
 独立模块 `lib/latex-suite.js` 提供部分 LaTeX Suite 风格快捷输入，默认开启。可在设置中关闭补全或导入自定义规则。可在 Zotero 高级配置编辑器将布尔值 `extensions.zotero.mdAnnotations.latexSuite` 设为 `false`，单独关闭补全。
 
-- 在放大编辑框的 `$…$` 或 `$$…$$` 内输入 `//` 插入分式，Tab 从分子跳到分母，再按一次跳出右花括号。
+- 在 Markdown 编辑框的 `$…$` 或 `$$…$$` 内输入 `//` 插入分式，Tab 从分子跳到分母，再按一次跳出右花括号。
 - `sq` 插入根号，`sr` 和 `cb` 分别插入平方和立方，`@a` 和 `@b` 分别插入 α 和 β 的 LaTeX 命令。
 
 ### 导入 Obsidian 自动补全规则
@@ -103,12 +105,12 @@ $ pdv(f,x,y,[1,2]) $
 ````
 
 - **加载顺序**为内置包、本地缓存、Typst Universe。使用完整的 `@preview/包名:主版本.次版本.修订号`。编译器遇到缺失的依赖时会继续下载并重试，直到编译成功或出现错误。不会预取未执行的分支，也不会自动升级。离线前请先在线预览需要使用的公式。
-- **隐私**。自动下载默认开启。打开含 Typst 批注的 PDF 或共享文库时也可能触发请求。包下载只向 `https://packages.typst.org/preview/` 请求对应名称和版本的压缩包，不上传 PDF 或批注正文。包名可由 Typst 代码生成，处理不受信任的批注时建议先关闭自动下载。
+- **隐私**。自动下载默认开启。预览已启用 MD 的 Typst 批注时可能触发请求，包括共享文库中的批注。包下载只向 `https://packages.typst.org/preview/` 请求对应名称和版本的压缩包，不上传 PDF 或批注正文。包名可由 Typst 代码生成，处理不受信任的批注时建议先关闭自动下载。
 - **仅离线模式**。在 Zotero 设置 → 高级 → 配置编辑器中，将布尔首选项 `extensions.zotero.mdAnnotations.autoDownload` 设为 `false`（如不存在可新建）。已缓存和内置的包仍可使用。恢复为 `true` 后重新打开批注可重试。
 - **缓存位置**为 Zotero 配置文件夹下的 `zotero-md-annotations/packages/preview/`。每个版本保存为独立的 `.tar.gz` 文件，仅在内存中解压。缓存不会自动同步或清理。退出 Zotero 后可删除相应压缩包以释放空间。
 - **限制**。仅支持明确指定版本的 `@preview` 包。单包下载上限 8 MiB，解压上限 32 MiB、4096 个文件，每个代码块最多补齐 24 个包。每次下载超时 20 秒，每轮编译超时 10 秒。依赖本机字体、外部文件或不兼容编译器版本的包仍可能无法渲染。失败时悬停源码查看原因。
 
-Missing versioned `@preview` packages and their active dependencies are fetched from Typst Universe by default, including when previewing shared annotations. Archives persist under `zotero-md-annotations/packages/preview/` in your Zotero profile. Set the boolean preference `extensions.zotero.mdAnnotations.autoDownload` to `false` to use only cached and bundled packages. Package names and versions are visible to the registry.
+Missing versioned `@preview` packages and their active dependencies are fetched from Typst Universe by default, when MD is enabled, including when previewing shared annotations. Archives persist under `zotero-md-annotations/packages/preview/` in your Zotero profile. Set the boolean preference `extensions.zotero.mdAnnotations.autoDownload` to `false` to use only cached and bundled packages. Package names and versions are visible to the registry.
 
 ## Installation / 安装使用
 
@@ -117,8 +119,8 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
    打开 Zotero，进入 `工具 -> 附加组件`。
 3. Click the gear icon and select `Install Add-on From File...`, then choose the downloaded `.xpi`.
    点击右上角齿轮图标，选择 `从文件安装附加组件...`，选择下载的 `.xpi` 文件即可。
-4. Open a Markdown annotation in a PDF and click the expand icon for live editing.
-   在 PDF 中点击含 Markdown 的批注，再点四角展开图标进入实时预览编辑。
+4. Select MD for an annotation and click the text or a formula to edit in place. The expand icon changes the editor size.
+   在 PDF 批注中先点 MD，再单击正文或公式编辑。
 
 ## Automatic updates / 自动更新
 
