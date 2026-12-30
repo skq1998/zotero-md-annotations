@@ -4,7 +4,7 @@ on:
     branches: [publish-v0.3.0]
 jobs:
   package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
     steps:
@@ -23,4 +23,7 @@ jobs:
       - name: Upload to release draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.3.0 zotero-md-annotations-release_v0.3.0.xpi
+        run: |
+          if [ "$(gh release view v0.3.0 --json assets --jq '.assets | length')" = 0 ]; then
+            gh release upload v0.3.0 zotero-md-annotations-release_v0.3.0.xpi
+          fi
