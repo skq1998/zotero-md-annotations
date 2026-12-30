@@ -1,39 +1,26 @@
-name: Release
-
+name: Attach v0.3.0 XPI
 on:
   push:
-    tags:
-      - 'v*'
-
+    branches: [publish-v0.3.0]
 jobs:
-  build:
+  package:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
-
-      - name: Build XPI
-        run: |
-          python build.py
-
+          ref: 270736753ec66b78861d39e8ae4287018b41d2f2
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Test packaged Typst compiler
-        run: |
+      - run: |
+          python3 build.py
           node --check bootstrap.js
-          unzip -q zotero-md-annotations-*.xpi -d "$RUNNER_TEMP/annotations"
+          unzip -q zotero-md-annotations-release_v0.3.0.xpi -d "$RUNNER_TEMP/annotations"
           node tests/typst.cjs "$RUNNER_TEMP/annotations"
-
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: zotero-md-annotations-*.xpi
-          generate_release_notes: true
+      - name: Upload to release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.3.0 zotero-md-annotations-release_v0.3.0.xpi
