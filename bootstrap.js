@@ -359,6 +359,30 @@ var ZoteroMarkdownAnnotations = {
                 annotation-row .my-markdown-rendered-view ol, annotation-row .my-markdown-rendered-view ul, .annotation-row .my-markdown-rendered-view ol, .annotation-row .my-markdown-rendered-view ul, .my-markdown-rendered-view.md-in-library-sidebar ol, .my-markdown-rendered-view.md-in-library-sidebar ul { margin: 0.3em 0 !important; padding-left: 14px !important; }
                 .comment .editor:has(> .md-toggle-btn) { position: relative; }
                 .comment .editor:has(> .md-toggle-btn) > .editor-toolbar { display: none !important; }
+                /* Keep Zotero's inline anchor and the user's preview size intact. */
+                .annotation-popup:has(.md-source-editing) {
+                    inset: 50% auto auto 50% !important;
+                    transform: translate(-50%, -50%) !important;
+                    translate: none !important;
+                    width: min(680px, calc(100% - 24px)) !important;
+                    min-width: 0 !important;
+                    max-width: none !important;
+                    max-height: calc(100% - 24px) !important;
+                    overflow: auto !important;
+                }
+                .annotation-popup:has(.md-source-editing)::before,
+                .annotation-popup:has(.md-source-editing)::after { display: none !important; }
+                .annotation-popup [contenteditable].md-source-editing {
+                    width: 100% !important;
+                    height: clamp(140px, 52vh, 480px) !important;
+                    max-height: var(--md-source-limit) !important;
+                    min-height: 0 !important;
+                    resize: none !important;
+                    font-size: 15px !important;
+                    line-height: 1.5 !important;
+                    padding: 12px !important;
+                    overflow-wrap: anywhere;
+                }
                 .md-in-popup .katex-display > .katex { width: max-content; margin-inline: auto; }
                 .md-auto-popup { width: var(--md-width) !important; max-width: none !important; min-width: 0 !important; translate: var(--md-offset); }
                 .md-auto-popup .my-markdown-rendered-view.md-in-popup { max-height: var(--md-height, 380px) !important; }
@@ -635,6 +659,13 @@ var ZoteroMarkdownAnnotations = {
                     }
                 });
             }
+            function fitSource(node) {
+                const popup = node._mdPopupContainer;
+                if (!popup?.parentElement || !node.clientWidth) return;
+                const chrome = popup.scrollHeight - node.offsetHeight;
+                const available = popup.parentElement.clientHeight - chrome - 24;
+                node.style.setProperty('--md-source-limit', Math.max(48, available) + 'px');
+            }
             function configurePopup(element) {
                 const view = element.parentElement;
                 if (view?.classList.contains('md-in-popup')) {
@@ -825,6 +856,7 @@ var ZoteroMarkdownAnnotations = {
                 });
                 const resize = new doc.defaultView.ResizeObserver(entries => {
                     for (const { target } of entries) {
+                        target.querySelectorAll('.md-source-editing').forEach(fitSource);
                         target.querySelectorAll('.my-markdown-rendered-view.md-in-popup').forEach(fitFormulaPopup);
                     }
                 });
@@ -899,6 +931,7 @@ var ZoteroMarkdownAnnotations = {
                                 return;
                             }
 
+                            node.classList.remove('md-source-editing');
                             renderedDiv.dataset.annotationId = currentAnnoId;
                             renderedDiv.dataset.lastRawText = currentText;
                             renderedDiv.dataset.lastNodeHTML = rawHTML;
@@ -1030,6 +1063,7 @@ var ZoteroMarkdownAnnotations = {
 
                         function unlockResize(elem, otherElem) {
                             elem.addEventListener('mousedown', (e) => {
+                                if (elem.classList.contains('md-source-editing')) return;
                                 let rect = elem.getBoundingClientRect();
                                 if (e.clientX > rect.right - 25 && e.clientY > rect.bottom - 25) {
                                     let currentW = elem.offsetWidth;
@@ -1143,8 +1177,15 @@ var ZoteroMarkdownAnnotations = {
                                 if (w) node.style.width = w;
                                 if (h) node.style.height = h;
                                 toggleBtn.innerText = 'MD预览';
-                                node.focus();
+                                const popup = node._mdPopupContainer;
+                                if (popup?.matches('.annotation-popup') && popup.parentElement) {
+                                    node.classList.add('md-source-editing');
+                                    documents.get(doc)?.resize.observe(popup.parentElement);
+                                    fitSource(node);
+                                }
+                                node.focus({ preventScroll: true });
                             } else {
+                                node.classList.remove('md-source-editing');
                                 let w = node.style.width;
                                 let h = node.style.height;
                                 let currentText = getNodeRawText(node);
@@ -1243,7 +1284,8 @@ function onMainWindowUnload({ window: win }) {
                     try { e._mdMutationObserver.disconnect(); } catch(err) {}
                     delete e._mdMutationObserver;
                 }
-                e.classList.remove('md-in-sidebar', 'md-in-popup');
+                e.classList.remove('md-in-sidebar', 'md-in-popup', 'md-source-editing');
+                e.style.removeProperty('--md-source-limit');
                 delete e.dataset.mdRendered;
                 e.style.display = '';
             });
