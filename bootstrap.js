@@ -1239,7 +1239,8 @@ var ZoteroMarkdownAnnotations = {
                         target.querySelectorAll('.my-markdown-rendered-view.md-in-popup').forEach(fitFormulaPopup);
                     }
                 });
-                const unload = () => {
+                const unload = event => {
+                    if (event && event.target !== doc) return;
                     if (stopNoteClicks) stopNoteClicks();
                     win.clearTimeout(idle);
                     doc.removeEventListener('scroll', onScroll, true);
@@ -1394,6 +1395,7 @@ var ZoteroMarkdownAnnotations = {
                 bar.insertBefore(button, bar.querySelector('.md-mode'));
             }
             const markdownTag = '#md';
+            const startEditing = new Set();
             const toolbars = new WeakMap();
             // The reader owns pending edits (including annotations not yet saved to Items).
             // Merge just the tag list through the same undoable path as its own tag UI.
@@ -1426,6 +1428,7 @@ var ZoteroMarkdownAnnotations = {
                     e.preventDefault();
                     e.stopPropagation();
                     try {
+                        if (button.getAttribute('aria-pressed') !== 'true' && node.closest('.annotation-popup')) startEditing.add(node.id);
                         toggleMarkdown(node);
                     } catch (error) {
                         Zotero.logError(error);
@@ -1780,6 +1783,7 @@ var ZoteroMarkdownAnnotations = {
                                 fitSource(node);
                                 state.editor.focus(hint);
                             }
+                            if (startEditing.delete(node.id)) win.setTimeout(() => { if (node.isConnected) edit({}); }, 0);
                             renderedDiv.addEventListener('click', e => {
                                 // Gecko may dispatch a click after releasing the native resize grip.
                                 if (renderedDiv._mdResizePress && e.detail) {
