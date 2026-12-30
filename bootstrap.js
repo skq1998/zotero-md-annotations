@@ -457,7 +457,8 @@ var ZoteroMarkdownAnnotations = {
                     background: #3269c8; border-color: #3269c8; color: white;
                 }
                 .md-tools .md-mode { order: 2; }
-                .md-tools .md-toggle-btn:not(.md-mode) { order: 3; }
+                .md-tools .md-detach { order: 4; width: 24px; padding: 0; font-size: 16px; }
+                .md-tools .md-toggle-btn:not(.md-mode):not(.md-detach) { order: 3; }
                 .editor:not(:has(> .md-source-editing)) > .md-tools .md-mode,
                 .expandable-editor:not(.expanded) .md-tools { display: none !important; }
                 .md-in-popup .katex-display > .katex { width: max-content; margin-inline: auto; }
@@ -797,6 +798,13 @@ var ZoteroMarkdownAnnotations = {
                 state.editor.destroy();
                 state.host.remove();
             }
+            function loadEditor(frame) {
+                const scope = new Cu.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(), {sandboxPrototype: frame,
+                    sandboxName: 'Markdown annotation editor', wantXrays: true});
+                Services.scriptloader.loadSubScriptWithOptions(rootURI + 'lib/editor.js',
+                    {target: scope, allowUnsafeURL: true});
+                return scope.AnnotationEditor;
+            }
             function startLive(node) {
                 const doc = node.ownerDocument, frame = doc.defaultView;
                 const state = documents.get(doc);
@@ -813,13 +821,7 @@ var ZoteroMarkdownAnnotations = {
                 node.after(host);
                 node.style.display = 'none';
                 try {
-                    if (!state.cm) {
-                        const scope = new Cu.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(), {sandboxPrototype: frame,
-                            sandboxName: 'Markdown annotation editor', wantXrays: true});
-                        Services.scriptloader.loadSubScriptWithOptions(rootURI + 'lib/editor.js',
-                            {target: scope, allowUnsafeURL: true});
-                        state.cm = scope.AnnotationEditor;
-                    }
+                    state.cm ||= loadEditor(frame);
                     const save = text => {
                         if (disposed || !node.isConnected || id !== node.id || !live.has(node)) return;
                         // Zotero reads the native field on input and owns persistence and synchronization.
@@ -899,6 +901,9 @@ var ZoteroMarkdownAnnotations = {
             function priorityFor(node, explicit = false) {
                 const doc = node.ownerDocument;
                 const state = documents.get(doc);
+                if (!state && explicit && !disposed && node.isConnected && notes.size) {
+                    for (const child of notes.values()) if (!Cu.isDeadWrapper(child) && !child.closed && child.document === doc) return 0;
+                }
                 if (!state || !node.isConnected) return -1;
                 if (doc.hidden || (state.tab && win.Zotero_Tabs?.selectedID !== state.tab)) return Infinity;
                 if (popups.has(node) || explicit) return 0;
@@ -1157,6 +1162,73 @@ var ZoteroMarkdownAnnotations = {
                 doc.defaultView.addEventListener('pagehide', unload);
                 discover(doc.documentElement);
             }
+            // Detached notes share the worker queues, but never depend on the popup DOM.
+            const notes = new Map();
+            function noteContext(node) {
+                const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === node.ownerDocument);
+                if (reader?.type !== 'pdf') return;
+                const manager = reader._internalReader?._annotationManager;
+                const annotation = manager?._getAnnotationByID(node.id);
+                if (annotation?.type !== 'note' || annotation.readOnly || manager._readOnly) return;
+                return {reader, annotation};
+            }
+            function noteButton(node, bar, enabled) {
+                let button = bar.querySelector('.md-detach');
+                if (!enabled || !noteContext(node)) {
+                    button?.remove();
+                    return;
+                }
+                if (button) return;
+                button = createHTML(node.ownerDocument, 'button');
+                button.type = 'button';
+                button.className = 'md-toggle-btn md-detach';
+                button.textContent = '↗';
+                button.title = '在独立窗口编辑便签';
+                button.setAttribute('aria-label', button.title);
+                button.addEventListener('mousedown', e => e.preventDefault());
+                button.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const context = noteContext(node);
+                    if (!context) return;
+                    const {reader, annotation} = context;
+                    const view = node.closest('.secondary-view') ? reader._internalReader._activeSecondaryView :
+                        reader._internalReader._activePrimaryView;
+                    const closePopup = () => {
+                        if (view?._annotationPopup?.annotation?.id === annotation.id) view._onSetAnnotationPopup();
+                    };
+                    const id = reader.itemID + ':' + annotation.id;
+                    const existing = notes.get(id);
+                    if (existing && !Cu.isDeadWrapper(existing) && !existing.closed) {
+                        existing.focus();
+                        closePopup();
+                        return;
+                    }
+                    const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile};
+                    Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
+                    const child = api.openNote(reader, annotation, {
+                        url: 'resource://' + typstHost + '/note.xhtml',
+                        mount(doc, host, initial, save) {
+                            injectStyle(doc);
+                            const frame = doc.defaultView;
+                            const cm = loadEditor(frame);
+                            const editor = cm.mount(host, initial, save, (element, text) =>
+                                renderInto(element, text, element, true));
+                            live.set(host, {host, editor});
+                            frame.addEventListener('keydown', onSnippet, true);
+                            frame.addEventListener('unload', () => {
+                                live.delete(host);
+                                editor.destroy();
+                            }, {once: true});
+                            return editor;
+                        },
+                        ready: closePopup,
+                        release: () => { if (notes.get(id) === child) notes.delete(id); }
+                    });
+                    notes.set(id, child);
+                });
+                bar.insertBefore(button, bar.querySelector('.md-mode'));
+            }
             const markdownTag = '#md';
             const toolbars = new WeakMap();
             // The reader owns pending edits (including annotations not yet saved to Items).
@@ -1281,10 +1353,11 @@ var ZoteroMarkdownAnnotations = {
                 choice.disabled = !card || !node.id || node.getAttribute('contenteditable') === 'false' || card.classList.contains('read-only');
                 choice.title = choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown';
                 if (!enabled) return restoreText(node, bar);
+                if (inPopup && node.dataset.mdRendered === 'true') noteButton(node, bar, !choice.disabled);
 
                 if (node.dataset.mdRendered === 'true') {
                     let renderedDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : null;
-                    let toggleBtn = bar.querySelector('.md-toggle-btn:not(.md-mode)');
+                    let toggleBtn = bar.querySelector('.md-toggle-btn:not(.md-mode):not(.md-detach)');
 
                     if (renderedDiv) {
                         let currentAnnoId = node.id || '';
@@ -1529,6 +1602,7 @@ var ZoteroMarkdownAnnotations = {
                                 fitSource(node);
                             });
                             bar.appendChild(mode);
+                            noteButton(node, bar, !choice.disabled);
                         }
                         let initialText = getNodeRawText(node);
                         if (inPopup || (initialText && initialText.trim() !== '')) {
@@ -1647,6 +1721,8 @@ var ZoteroMarkdownAnnotations = {
             watch(win.document);
             this.windows.set(win, { dispose() {
                 disposed = true;
+                for (const child of notes.values()) if (!Cu.isDeadWrapper(child)) child.close();
+                notes.clear();
                 Services.prefs.removeObserver(snippetKey, onRulesChanged);
                 Zotero.Notifier.unregisterObserver(listener);
                 markdown.dispose();

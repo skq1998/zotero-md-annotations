@@ -65,7 +65,8 @@ export function mount(parent, source, save, render) {
             })
         ]
     });
-    const controls = layout(parent, parent.closest('.annotation-popup'));
+    const popup = parent.closest('.annotation-popup');
+    const controls = popup ? layout(parent, popup) : {fit() {}, destroy() {}};
     return {
         fit: controls.fit,
         setSource(enabled) {

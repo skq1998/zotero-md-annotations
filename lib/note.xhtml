@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <title>Markdown 笔记</title>
+  <style>
+    :root { color-scheme: light dark; font: menu; color: CanvasText; background: Canvas; }
+    body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
+    header, footer { display: flex; align-items: center; gap: 8px; padding: 9px 14px; flex-wrap: wrap;
+      background: color-mix(in srgb, CanvasText 4%, Canvas); user-select: none; }
+    header { border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+    button { font: inherit; padding: 4px 10px; cursor: pointer; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: Canvas; color: inherit; }
+    button:hover:enabled { color: AccentColorText; background: AccentColor; }
+    button:disabled { opacity: .45; cursor: default; }
+    #mode, #status { margin-inline-start: auto; }
+    main { flex: 1; min-height: 0; padding: 0 6px; }
+    footer { border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 12px; }
+    #tags { color: LinkText; }
+    #status.error { color: light-dark(#af200c, #ff9587); }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="locate" title="定位到 PDF 中的便签">定位便签</button>
+    <button id="back" disabled="disabled">↩ 返回阅读位置</button>
+    <button id="mode">仅源码</button>
+  </header>
+  <main class="md-cm" id="editor"></main>
+  <footer><span id="tags"></span><span id="status" role="status"></span></footer>
+</body>
+</html>
