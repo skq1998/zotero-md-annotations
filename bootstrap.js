@@ -21,6 +21,62 @@ function mountTypst(uri) {
     handler.setSubstitution(typstHost, uri ? Services.io.newURI(uri + 'lib/typst/') : null);
 }
 
+const packageDownloads = new Map();
+const maxArchiveBytes = 8 * 1024 * 1024;
+
+async function downloadPackage(file, win) {
+    if (packageDownloads.has(file)) return packageDownloads.get(file);
+    const controller = new win.AbortController();
+    const timeout = win.setTimeout(() => controller.abort(), 20000);
+    const request = (async () => {
+        const response = await fetch('https://packages.typst.org/preview/' + file, {
+            credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const reader = response.body.getReader();
+        const chunks = [];
+        let size = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.length;
+            if (size > maxArchiveBytes) {
+                await reader.cancel();
+                throw new Error('Package exceeds 8 MiB');
+            }
+            chunks.push(value);
+        }
+        return new Uint8Array(await new Blob(chunks).arrayBuffer());
+    })();
+    packageDownloads.set(file, request);
+    try {
+        return await request;
+    } finally {
+        win.clearTimeout(timeout);
+        packageDownloads.delete(file);
+    }
+}
+
+async function resolvePackage(spec, win, refresh) {
+    const match = /^@preview\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,99}):(\d{1,10}\.\d{1,10}\.\d{1,10})$/.exec(spec);
+    if (!match) throw new Error('Unsupported package name or version');
+    const file = match[1] + '-' + match[2] + '.tar.gz';
+    const dir = PathUtils.join(PathUtils.profileDir, 'zotero-md-annotations', 'packages', 'preview');
+    const path = PathUtils.join(dir, file);
+    if (!refresh && await IOUtils.exists(path)) {
+        const bytes = await IOUtils.read(path, { maxBytes: maxArchiveBytes + 1 });
+        if (bytes.length <= maxArchiveBytes) return { spec, bytes, cached: true };
+    }
+    if (!Services.prefs.getBoolPref('extensions.zotero.mdAnnotations.autoDownload', true)) {
+        throw new Error('Package downloads disabled');
+    }
+    const bytes = await downloadPackage(file, win);
+    return { spec, bytes, async save() {
+        await IOUtils.makeDirectory(dir, { createAncestors: true, ignoreExisting: true });
+        await IOUtils.write(path, bytes, { tmpPath: path + '.' + Services.uuid.generateUUID() + '.tmp' });
+    }};
+}
+
 // Keep Markdown synchronous. Replace only the original placeholder when compilation finishes.
 function setupTypst(md, win) {
     const rules = md.renderer.rules;
@@ -70,6 +126,42 @@ function setupTypst(md, win) {
         stop();
         finish({ error: message });
     }
+    function send(data) {
+        timer = win.setTimeout(() => fail('Compilation timed out'), 10000);
+        worker.postMessage(data);
+    }
+    async function receive({ data }) {
+        win.clearTimeout(timer);
+        const job = jobs[0];
+        if (!job) return;
+        try {
+            if (data.missing || data.invalid) {
+                if (data.invalid && !job.pkg?.cached) throw new Error(data.invalid);
+                const spec = data.missing || job.pkg.spec;
+                if (data.missing) {
+                    if (job.requested.has(spec)) throw new Error(data.error);
+                    if (job.requested.size >= 24) throw new Error('Package limit reached');
+                    job.requested.add(spec);
+                }
+                job.node.title = 'Typst: ' + spec;
+                const pkg = await resolvePackage(spec, win, Boolean(data.invalid));
+                if (jobs[0] !== job) return;
+                job.pkg = pkg;
+                send({ spec, bytes: pkg.bytes });
+            } else if (data.installed) {
+                if (data.installed !== job.pkg?.spec) throw new Error('Unexpected package');
+                await job.pkg.save?.();
+                if (jobs[0] !== job) return;
+                job.pkg = null;
+                job.node.removeAttribute('title');
+                send(job.source);
+            } else {
+                finish(data);
+            }
+        } catch (e) {
+            if (jobs[0] === job) fail((job.node.title || 'Package') + ' — ' + e.message);
+        }
+    }
     function next() {
         while (jobs.length && !jobs[0].node.isConnected) jobs.shift();
         if (!jobs.length) {
@@ -79,11 +171,10 @@ function setupTypst(md, win) {
         try {
             if (!worker) {
                 worker = new win.Worker('resource://' + typstHost + '/worker.js');
-                worker.onmessage = event => finish(event.data);
+                worker.onmessage = receive;
                 worker.onerror = event => fail(event.message);
             }
-            timer = win.setTimeout(() => fail('Compilation timed out'), 10000);
-            worker.postMessage(jobs[0].source);
+            send(jobs[0].source);
         } catch (e) {
             win.queueMicrotask(() => fail(e.message));
         }
@@ -98,7 +189,7 @@ function setupTypst(md, win) {
                 for (const node of nodes) {
                     if (!node.isConnected) continue;
                     const source = node.textContent;
-                    jobs.push({ node, source: node.localName === 'code' ? '$' + source + '$' : source });
+                    jobs.push({ node, requested: new Set(), source: node.localName === 'code' ? '$' + source + '$' : source });
                 }
                 if (!busy && jobs.length) {
                     win.clearTimeout(timer);

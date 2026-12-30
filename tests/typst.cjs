@@ -40,3 +40,35 @@ assert.match(compile('#import "@preview/missing:1.0.0": *').error, /package not 
 assert.ok(compile('$ sqrt( $').error);
 renders('$alpha^2$');
 console.log('Typst, package imports and error recovery passed');
+
+// Build two small Universe-style packages locally, without relying on network access.
+const { execFileSync } = require('node:child_process');
+const os = require('node:os');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'typst-packages-'));
+function archive(name, body) {
+    fs.writeFileSync(path.join(temp, 'typst.toml'),
+        '[package]\nname = "' + name + '"\nversion = "1.0.0"\nentrypoint = "lib.typ"\n');
+    fs.writeFileSync(path.join(temp, 'lib.typ'), body);
+    return execFileSync('tar', ['-czf', '-', '-C', temp, 'typst.toml', 'lib.typ']);
+}
+
+async function testPackages() {
+    const source = '#import "@preview/outer:1.0.0": formula\n#formula';
+    const outer = archive('outer', '#import "@preview/inner:1.0.0": value\n#let formula = value');
+    const inner = archive('inner', '#let value = $ sqrt(3) $');
+    const outerSpec = compile(source).missing;
+    assert.equal(outerSpec, '@preview/outer:1.0.0');
+    await self.onmessage({data: {spec: outerSpec, bytes: inner}});
+    assert.match(result.invalid, /mismatch/);
+    await self.onmessage({data: {spec: outerSpec, bytes: outer}});
+    assert.equal(result.installed, outerSpec);
+    const innerSpec = compile(source).missing;
+    assert.equal(innerSpec, '@preview/inner:1.0.0');
+    await self.onmessage({data: {spec: innerSpec, bytes: inner}});
+    assert.equal(result.installed, innerSpec);
+    renders(source);
+    assert.equal(compile('#import "@preview/inner:1.0.1"').missing, '@preview/inner:1.0.1');
+    assert.equal(compile('#import "@local/inner:1.0.0"').missing, undefined);
+    console.log('Transitive imports, manifest checks and version isolation passed');
+}
+testPackages().finally(() => fs.rmSync(temp, { recursive: true }));

@@ -46,9 +46,30 @@ $ pdv(f,x,y,[1,2]) $
 ````
 
 - 使用 [@jsfi/typst-wasm 0.1.0](https://www.npmjs.com/package/@jsfi/typst-wasm/v/0.1.0)（Typst 0.15.1），按需启动 Worker，在本地生成 SVG。无需安装 Typst。绑定脚本改为经典 Worker 格式，保留同步初始化。第三方许可见 `lib/typst/`。
-- 离线内置 [physica 0.9.5](https://typst.app/universe/package/physica/) 和 [MiTeX 0.2.8](https://typst.app/universe/package/mitex/)。不会联网下载缺失的包，也不能读取本地文件。添加其他包时，将可信包解压至 `lib/typst/packages/preview/包名/版本/`，确保该目录直接包含 `typst.toml`，一并放入依赖包后重新构建、安装。
+- 离线内置 [physica 0.9.5](https://typst.app/universe/package/physica/) 和 [MiTeX 0.2.8](https://typst.app/universe/package/mitex/)。这两个版本首次使用也无需联网。
 - 面向公式，仅预览第一页。内置 New Computer Modern Math 和 Libertinus Serif 常规字体，中文说明建议写在代码块外。编译出错或超过 10 秒时保留源码，悬停查看错误。批注中的原始 HTML 按文本处理。
-- Offline only. The two package versions above ship with the plugin. To add a package, place its manifest and files under `lib/typst/packages/preview/<name>/<version>/`, include its dependencies and rebuild. Only the first page is displayed. Hover over failed source to see the diagnostic.
+
+### Typst Universe 自动下载与离线缓存
+
+下面的例子会绘制一个圆。首次预览需要联网，插件会下载 CeTZ 0.4.2 和它用到的 oxifmt 1.0.0。之后即使重启 Zotero，也可以离线使用这两个版本。
+
+````markdown
+```typst
+#import "@preview/cetz:0.4.2"
+#cetz.canvas({
+  import cetz.draw: *
+  circle((0, 0), radius: 0.3)
+})
+```
+````
+
+- **加载顺序**为内置包、本地缓存、Typst Universe。使用完整的 `@preview/包名:主版本.次版本.修订号`。编译器遇到缺失的依赖时会继续下载并重试，直到编译成功或出现错误。不会预取未执行的分支，也不会自动升级。离线前请先在线预览需要使用的公式。
+- **隐私**。自动下载默认开启。打开含 Typst 批注的 PDF 或共享文库时也可能触发请求。包下载只向 `https://packages.typst.org/preview/` 请求对应名称和版本的压缩包，不上传 PDF 或批注正文。包名可由 Typst 代码生成，处理不受信任的批注时建议先关闭自动下载。
+- **仅离线模式**。在 Zotero 设置 → 高级 → 配置编辑器中，将布尔首选项 `extensions.zotero.mdAnnotations.autoDownload` 设为 `false`（如不存在可新建）。已缓存和内置的包仍可使用。恢复为 `true` 后重新打开批注可重试。
+- **缓存位置**为 Zotero 配置文件夹下的 `zotero-md-annotations/packages/preview/`。每个版本保存为独立的 `.tar.gz` 文件，仅在内存中解压。缓存不会自动同步或清理。退出 Zotero 后可删除相应压缩包以释放空间。
+- **限制**。仅支持明确指定版本的 `@preview` 包。单包下载上限 8 MiB，解压上限 32 MiB、4096 个文件，每个代码块最多补齐 24 个包。每次下载超时 20 秒，每轮编译超时 10 秒。依赖本机字体、外部文件或不兼容编译器版本的包仍可能无法渲染。失败时悬停源码查看原因。
+
+Missing versioned `@preview` packages and their active dependencies are fetched from Typst Universe by default, including when previewing shared annotations. Archives persist under `zotero-md-annotations/packages/preview/` in your Zotero profile. Set the boolean preference `extensions.zotero.mdAnnotations.autoDownload` to `false` to use only cached and bundled packages. Package names and versions are visible to the registry.
 
 ## Installation / 安装使用
 
@@ -62,6 +83,10 @@ $ pdv(f,x,y,[1,2]) $
    打开任意 PDF，添加文本批注，你会发现批注框底部多出了一个 `MD预览` / `源码编辑` 的切换按钮。
 
 ## Changelog / 更新日志
+
+### v0.3.0
+- 支持从 Typst Universe 按需下载指定版本及其依赖，缓存到 Zotero 配置文件夹，支持关闭联网。
+- 新增包清单校验、损坏缓存重新下载和依赖回归测试。
 
 ### v0.2.0
 - 支持 Zotero 11 的窗口生命周期与只读批注预览，保留原有最低版本要求。
