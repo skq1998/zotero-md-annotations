@@ -15,7 +15,7 @@ async function run() {
         _unsavedAnnotations: new Map(),
         _triggerSaving() {
             assert.equal(this._skipAnnotationSavingDebounce, true);
-            persisted = annotation.comment;
+            persisted = annotation.comment.trim().normalize();
             this._unsavedAnnotations.clear();
             writes++;
         },
@@ -179,6 +179,16 @@ async function run() {
     annotation.tags = [{name: '#md'}];
     context.setup(child, reader, 'A', hooks);
     assert.equal(controls.mode.hidden, false);
+    edit('## 标题\n');
+    fire(2000);
+    assert.equal(persisted, '## 标题');
+    assert.equal(controls.status.textContent, '已保存');
+    assert.equal(text, '## 标题\n');
+    annotation.comment = persisted;
+    edit('## 标题\n正文');
+    fire(2000);
+    assert.equal(persisted, '## 标题\n正文');
+    assert.equal(context.sameComment('a\nb', 'ab'), false);
     edit('**comment**');
     controls.save.onclick();
     assert.equal(persisted, '**comment**');

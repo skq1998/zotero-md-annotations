@@ -79,16 +79,27 @@ function decorate(tree, state, render) {
             }
             if (name === 'FencedCode') return false;
         }
+        if (name.startsWith('ATXHeading')) {
+            // Keep the marker visible on the active line, including an empty heading.
+            const line = doc.lineAt(from);
+            const active = state.selection.ranges.some(r => r.from <= line.to && r.to >= line.from);
+            const start = ref.node.firstChild.to;
+            const body = start + (doc.sliceString(start, start + 1) === ' ' ? 1 : 0);
+            if (active || body >= to) {
+                mark(from, start, 'heading-marker');
+                mark(from, to, 'h' + name.at(-1));
+            } else {
+                hide(from, body);
+                mark(body, to, 'h' + name.at(-1));
+            }
+            return;
+        }
         if (editing) return;
         const node = ref.node;
         if (styles[name]) {
             hide(from, node.firstChild.to);
             hide(node.lastChild.from, to);
             mark(node.firstChild.to, node.lastChild.from, styles[name]);
-        } else if (name.startsWith('ATXHeading')) {
-            const start = node.firstChild.to;
-            hide(from, start + (doc.sliceString(start, start + 1) === ' ' ? 1 : 0));
-            mark(start, to, 'h' + name.at(-1));
         } else if (name === 'Link' && node.getChild('URL')) {
             const marks = node.getChildren('LinkMark');
             hide(from, marks[0].to);

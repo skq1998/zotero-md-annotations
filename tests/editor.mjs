@@ -44,3 +44,20 @@ assert.equal(view().widgets.length, 5);
 update({selection: {anchor: 0, head: state.doc.length}});
 assert.deepEqual(view(), {widgets: [], classes: []});
 console.log('CM6 preview, Markdown, code isolation, LaTeX, Typst, selection and source toggle passed');
+
+state = EditorState.create({extensions: [extension]});
+for (const insert of ['#', '#', ' ', '标题']) {
+    update(state.replaceSelection(insert));
+    assert.ok(view().classes.includes('cm-md-heading-marker'));
+    assert.ok(view().classes.includes(state.doc.length === 1 ? 'cm-md-h1' : 'cm-md-h2'));
+}
+update(state.replaceSelection('\n正文 $\\alpha$ 后文'));
+assert.ok(!view().classes.includes('cm-md-heading-marker'));
+assert.ok(view().classes.includes('cm-md-h2'));
+assert.deepEqual(view().widgets, ['$\\alpha$']);
+assert.equal(state.doc.lines, 2);
+update({selection: {anchor: 4}});
+assert.ok(view().classes.includes('cm-md-heading-marker'));
+assert.ok(view().classes.includes('cm-md-h2'));
+update({effects: sourceMode.of(true)});
+assert.deepEqual(view(), {widgets: [], classes: []});

@@ -1,6 +1,6 @@
 import {Compartment, EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
 import {EditorView, keymap, runScopeHandlers} from '@codemirror/view';
-import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
+import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {preview, sourceMode} from './preview.js';
 
 const placeholders = StateEffect.define();
@@ -51,6 +51,18 @@ function snippetKey(view, event, suite) {
     return true;
 }
 
+// In Zotero's XHTML windows Gecko can leave the native caret before the
+// inserted line break. The next native input then lands on the previous line.
+function newline(view) {
+    if (view.composing || !insertNewlineAndIndent(view)) return false;
+    const selection = view.state.selection.main;
+    if (selection.empty && view.root.activeElement === view.contentDOM) {
+        const {node, offset} = view.domAtPos(selection.head);
+        view.dom.ownerDocument.getSelection()?.collapse(node, offset);
+    }
+    return true;
+}
+
 export function mount(parent, source, onChange, render, plain = false) {
     const field = preview(render);
     const language = new Compartment();
@@ -61,7 +73,7 @@ export function mount(parent, source, onChange, render, plain = false) {
     const view = new EditorView({
         parent, doc: source,
         extensions: [
-            history(), keymap.of([...historyKeymap, ...defaultKeymap]),
+            history(), keymap.of([{key: "Enter", run: newline, shift: newline}, ...historyKeymap, ...defaultKeymap]),
             EditorView.lineWrapping, language.of(extensions(!plain)),
             EditorView.updateListener.of(update => {
                 if (update.docChanged) onChange();

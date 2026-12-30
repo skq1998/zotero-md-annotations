@@ -424,6 +424,7 @@ var ZoteroMarkdownAnnotations = {
                 .md-cm .cm-md-h1 { font-size: 1.55em; }
                 .md-cm .cm-md-h2 { font-size: 1.3em; }
                 .md-cm .cm-md-h3 { font-size: 1.15em; }
+                .md-cm .cm-md-heading-marker { color: LinkText; font-family: monospace; }
                 .md-cm .cm-md-italic { font-style: italic; }
                 .md-cm .cm-md-strike { text-decoration: line-through; }
                 .md-cm .cm-md-link { color: LinkText; text-decoration: underline; }
@@ -706,6 +707,11 @@ var ZoteroMarkdownAnnotations = {
                 markdown.submit(text, priority, (html, error) => {
                     if (error) { element.textContent = text; element.title = error; return; }
                     if (html.includes('class="katex')) ensureFonts(element.ownerDocument);
+                    // Markdown-it ends paragraphs with a newline. CodeMirror preserves
+                    // whitespace, so inline widgets need just the paragraph contents.
+                    if (element.matches('span.cm-md-formula')) {
+                        html = html.trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1');
+                    }
                     setSafeHTML(element, html, element.ownerDocument, win);
                     configurePopup(element);
                     if (!html.includes('md-typst')) return;
@@ -736,7 +742,7 @@ var ZoteroMarkdownAnnotations = {
             // Only a mounted editor holds a view. The document owns its CodeMirror sandbox.
             const live = new Map();
             const suite = {};
-            const snippetKey = 'extensions.zotero.mdAnnotations.snippets.';
+            const snippetKey = 'extensions.zotero.mdAnnotations.rules.';
             let reloadSnippets = true;
             const onRulesChanged = () => { reloadSnippets = true; };
             Services.prefs.addObserver(snippetKey, onRulesChanged);
@@ -763,7 +769,7 @@ var ZoteroMarkdownAnnotations = {
                 if (!suite.LatexSuite) Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', suite);
                 if (reloadSnippets) {
                     reloadSnippets = false;
-                    const read = type => JSON.parse(Services.prefs.getStringPref(snippetKey + type, '[]'));
+                    const read = type => Services.prefs.getStringPref(snippetKey + type, suite.LatexSuite.builtins[type]);
                     try { suite.LatexSuite.configure(read('latex'), read('typst')); }
                     catch (e) { logToFile('Snippet configuration: ' + e.message); }
                 }
@@ -825,7 +831,7 @@ var ZoteroMarkdownAnnotations = {
                         if (!dirty) return true;
                         try {
                             const current = manager._getAnnotationByID(id);
-                            if (!current || current.readOnly || manager._readOnly || (current.comment || '') !== last) {
+                            if (!current || current.readOnly || manager._readOnly || !ui.sameComment(current.comment, last)) {
                                 throw new Error('Annotation unavailable or changed elsewhere');
                             }
                             const text = editor.text();
@@ -1274,7 +1280,7 @@ var ZoteroMarkdownAnnotations = {
                     closePopup();
                     return;
                 }
-                const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile, draftSchedule: ui.draftSchedule};
+                const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment};
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
                 const child = api.openNote(reader, annotation, {
                     url: 'resource://' + typstHost + '/note.xhtml',
@@ -1858,7 +1864,7 @@ function startup(data, reason) {
     Zotero.PreferencePanes.register({
         pluginID: ZoteroMarkdownAnnotations.id, id: 'md-annotation-snippets',
         label: 'Markdown 批注', src: 'lib/snippets/preferences.xhtml',
-        scripts: ['lib/snippets/acorn.js', 'lib/snippets/import.js', 'lib/snippets/preferences.js']
+        scripts: ['lib/latex-suite.js', 'lib/snippets/preferences.js']
     }).catch(e => logToFile('Preferences: ' + e.message));
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });

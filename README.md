@@ -37,32 +37,28 @@ Markdown 小窗和独立窗口共用同一保存策略。输入时正文只在 C
 - 可点击独立窗口底部的 **保存** 立即提交。底部的“已保存”表示本机 Zotero 已确认正文，云同步进度由 Zotero 管理。
 - 正常关闭时记住普通窗口的位置、宽度和高度。布局保存在本机，不随文库同步。
 
-### 自动补全
+### 公式补全（beta.16）
 
-独立模块 `lib/latex-suite.js` 提供部分 LaTeX Suite 风格快捷输入，默认开启。可在设置中关闭补全或导入自定义规则。可在 Zotero 高级配置编辑器将布尔值 `extensions.zotero.mdAnnotations.latexSuite` 设为 `false`，单独关闭补全。
+插件自带 LaTeX 和 Typst 规则。小窗与独立窗口在 MD 模式下默认启用，普通文本中不触发。旧版导入的配置不再读取。
 
-- 在 Markdown 编辑框的 `$…$` 或 `$$…$$` 内输入 `//` 插入分式，Tab 从分子跳到分母，再按一次跳出右花括号。
-- `sq` 插入根号，`sr` 和 `cb` 分别插入平方和立方，`@a` 和 `@b` 分别插入 α 和 β 的 LaTeX 命令。
+| 输入 | 用途 |
+| --- | --- |
+| `@a`、`@b`、`@W` | α、β、Ω |
+| `//` 或 `ff` | 分式。按 Tab 从分子跳到分母，再按一次跳出公式模板 |
+| `sq`、`sr`、`cb` | 根号、平方、立方 |
+| `sum`、`int` | 带上下限的求和、积分 |
+| `bra`、`ket`、`brk` | LaTeX 左矢、右矢、内积 |
 
-### 导入 Obsidian 自动补全规则
+LaTeX 规则用于 `$…$` 和 `$$…$$`。Typst 规则用于行内 `typst:` 和 Typst 代码块中的数学区。输入触发词最后一个字符时展开。
 
-在 Zotero 11 的 **设置 → Markdown 批注** 中选择文件，或粘贴数组后点击「检查规则」。检查会显示有效条数和每条跳过原因。确认后点击「应用有效规则」。规则在Markdown 小窗和独立窗口中生效，不需要重启。
+打开 **设置 → Markdown 批注** 可关闭补全，或直接编辑两组规则。每行写触发词、空格和替换内容。用 `$0` 标记起点，按 Tab 依次跳到 `$1`、`$2`。例如：
 
-- [LaTeX Suite](https://github.com/artisticat1/obsidian-latex-suite) 可选择文库中的 `.obsidian/plugins/obsidian-latex-suite/data.json`。如果在 Obsidian 设置中选择了外部文件，请直接选择实际的 snippets 文件。支持 JSON 数组、JavaScript 字面量数组、注释和 `export default [...]`。可读取 data.json 内的静态 `snippetVariables`。
-- 支持 `m/M/n/t/T` 环境、`A` 自动展开、省略 A 时用 Tab 展开、`w` 词边界、`priority`、部分正则和 `[[0]]` 捕获替换。支持按编号跳转的 `$0`、`$1`、`${0:默认值}`。导入后会替换内置 LaTeX 规则，可在同一页恢复。
-- [Typst Mate](https://github.com/azyarashi/obsidian-typst-mate) 可导入 data.json 中的非脚本片段。输入完整的 `名称@` 直接展开，用 Tab 跳转 `#CURSOR`。`inline` 对应行内 `typst:` 代码，`display` 对应 typst 代码块中的数学区，`codeblock` 对应块内其余位置。未实现候选菜单。
-- 仅导入静态数据，不执行用户脚本。跳过函数、选区规则、联动占位符和复杂正则等不支持的规则。正则只检查光标前最多 256 个字符，撤销使用 Zotero 原生行为。规则存放在本机配置中，不会更新原文件，也不通过 Zotero 或 WebDAV 同步。选择文件上限 1 MiB，每次最多 2000 条，归一化后最多 10 万字符。
-- 设置页使用 [Acorn 8.15.0](https://github.com/acornjs/acorn) 解析语法树，许可见 [acorn.LICENSE](lib/snippets/acorn.LICENSE)。
-
-可以粘贴以下示例试用。应用后，在公式中输入 `ff` 可插入分式，在分子和分母之间按 Tab 跳转。
-
-```js
-export default [
-  {trigger: "ff", replacement: "\\frac{$0}{$1}$2", options: "mA"},
-  {trigger: "@a", replacement: "\\alpha", options: "mA"},
-  {trigger: /([a-z])hat/, replacement: "\\hat{[[0]]}", options: "mA"}
-]
+```text
+ff \frac{$0}{$1}$2
+ket \lvert $0\rangle$1
 ```
+
+点击「保存规则」后立即生效。要重置某组规则，先点「填入默认规则」，再保存。设置仅存于本机，不通过 Zotero 或 WebDAV 同步。规则为字面量，不执行脚本或正则表达式。
 
 ### 调度与缓存
 
