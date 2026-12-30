@@ -73,8 +73,8 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 
 ## Installation / 安装使用
 
-1. Go to the [Releases](https://github.com/skq1998/zotero-md-annotations/releases) page and download the latest `.xpi` file.
-   前往 [Releases](https://github.com/skq1998/zotero-md-annotations/releases) 页面下载最新的 `.xpi` 文件。
+1. Download the newest stable XPI from the [update channel](https://github.com/skq1998/zotero-md-annotations/tree/release-assets).
+   首次使用或从 v0.3.2 及更早版本升级，请先[下载 v0.3.3 安装包](https://raw.githubusercontent.com/skq1998/zotero-md-annotations/release-assets/zotero-md-annotations-release_v0.3.3.xpi)并覆盖安装一次，无需卸载旧版。
 2. Open Zotero, go to `Tools -> Add-ons`.
    打开 Zotero，进入 `工具 -> 附加组件`。
 3. Click the gear icon and select `Install Add-on From File...`, then choose the downloaded `.xpi`.
@@ -82,7 +82,18 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 4. Open any PDF, add a text comment, and you will see a `MD Preview` / `源码编辑` toggle button at the bottom of the box.
    打开任意 PDF，添加文本批注，你会发现批注框底部多出了一个 `MD预览` / `源码编辑` 的切换按钮。
 
+## Automatic updates / 自动更新
+
+从 v0.3.3 起，Zotero 会根据自己的插件更新设置，定期读取本仓库的 [updates.json](https://raw.githubusercontent.com/skq1998/zotero-md-annotations/release-assets/updates.json)，检查兼容版本并校验安装包的 SHA-256。请在工具 → 插件 → 齿轮菜单中保持自动更新开启，也可选择「检查更新」。旧版的更新地址指向原作者仓库，无法自动切换到此通道。
+
+更新需要能访问 raw.githubusercontent.com。插件自身不增加轮询或后台定时器。关闭 Typst 包下载不会关闭插件更新。
+
+Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
+
 ## Changelog / 更新日志
+
+### v0.3.3
+- 使用 Zotero 原生更新机制，发布稳定版时自动生成带有版本范围和 SHA-256 校验值的更新清单。
 
 ### v0.3.2
 - 移除每 400 毫秒的全窗口扫描。阅读器加载时检查已有批注，之后按变化更新，避开 PDF 页面和文字层。
@@ -129,6 +140,12 @@ git clone https://github.com/skq1998/zotero-md-annotations.git
 cd zotero-md-annotations
 python build.py
 ```
+
+## Publishing / 发布
+
+同步修改 `manifest.json` 中的版本，然后推送匹配的稳定版标签（格式为 `vX.Y.Z`）。GitHub Actions 构建并测试 XPI，检查标签、版本、插件 ID 和更新地址。GitHub Release 成功后，工作流将同一个安装包和更新清单一起提交到 `release-assets`。普通分支推送不会更新用户安装的插件。已发布版本不能覆盖或降级。
+
+如需在本地验证清单生成，可将空临时目录或 `release-assets` 分支的本地工作树作为最后一个参数，运行 `python publish_update.py <xpi> <vX.Y.Z> <目录>`。该脚本仅写入本地文件，不执行推送。
 
 ## License / 开源协议
 [GPL-3.0 License](./LICENSE)

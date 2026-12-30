@@ -21,6 +21,7 @@ jobs:
       - name: Build XPI
         run: |
           python build.py
+          python -B tests/updates.py
 
       - uses: actions/setup-node@v4
         with:
@@ -32,8 +33,26 @@ jobs:
           unzip -q zotero-md-annotations-*.xpi -d "$RUNNER_TEMP/annotations"
           node tests/typst.cjs "$RUNNER_TEMP/annotations"
 
+      - name: Check out the Zotero update channel
+        uses: actions/checkout@v4
+        with:
+          ref: release-assets
+          path: channel
+
+      - name: Validate release version and stage update
+        run: python publish_update.py zotero-md-annotations-*.xpi "$GITHUB_REF_NAME" channel
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           files: zotero-md-annotations-*.xpi
           generate_release_notes: true
+
+      - name: Publish update after the release succeeds
+        working-directory: channel
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates.json "zotero-md-annotations-release_${GITHUB_REF_NAME}.xpi"
+          git commit -m "Publish Zotero update $GITHUB_REF_NAME"
+          git push origin HEAD:release-assets
