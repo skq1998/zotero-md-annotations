@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "zotero-md-annotations@zhoas.com": {
+      "updates": [
+        {
+          "version": "0.3.3",
+          "update_link": "https://raw.githubusercontent.com/skq1998/zotero-md-annotations/release-assets/zotero-md-annotations-release_v0.3.3.xpi",
+          "update_hash": "sha256:5f01660f42ba8ac83830f07463c3e69a5c0a0378dcb179995f5be198d88e0a21",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "8.0-beta.21",
+              "strict_max_version": "11.99.99"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
