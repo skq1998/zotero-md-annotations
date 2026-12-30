@@ -1,6 +1,6 @@
 # Zotero Markdown Annotations
 
-Make annotations in Zotero 7/9 work as Markdown rather than pure text.
+Make annotations in Zotero 8.0-beta.21 through 11.x work as Markdown rather than pure text.
 让 Zotero 中的批注以 Markdown 格式渲染，而非纯文本显示。
 
 ## ⚠️ Maintenance Notice / 维护须知
@@ -21,10 +21,39 @@ Make annotations in Zotero 7/9 work as Markdown rather than pure text.
 - **自适应缩放同步**：内置智能的 `ResizeObserver` 雷达，打破 Zotero 官方底层的 CSS 尺寸死锁，让预览框可以像原生源码框一样自由缩放并撑开外框。
 - **零内存泄漏**：采用极速 `querySelectorAll` 替代笨重的 `TreeWalker` DOM 轮询，且在禁用插件时实现彻底的无痕卸载。
 
+## Typst 公式与包 / Typst and packages
+
+在同一条批注中，原有的 `$...$`、`$$...$$` 仍交给 KaTeX。行内 Typst 使用带反引号的 `` `typst: alpha^2 + beta^2` ``，无需再写美元符号。多行代码块使用完整的 Typst 语法，每块独立编译。
+
+Keep using KaTeX for dollar-delimited math. Use a code span with the prefix `typst:` for inline Typst math, or a fenced block for an independent Typst document.
+
+````markdown
+行内公式 `typst: sqrt(x^2 + y^2)`
+
+```typst
+$ mat(1, 2; 3, 4) $
+```
+
+```typst
+#import "@preview/physica:0.9.5": *
+$ pdv(f,x,y,[1,2]) $
+```
+
+```typst
+#import "@preview/mitex:0.2.8": *
+#mitex(`\frac{1}{2}`)
+```
+````
+
+- 使用 [@jsfi/typst-wasm 0.1.0](https://www.npmjs.com/package/@jsfi/typst-wasm/v/0.1.0)（Typst 0.15.1），按需启动 Worker，在本地生成 SVG。无需安装 Typst。绑定脚本改为经典 Worker 格式，保留同步初始化。第三方许可见 `lib/typst/`。
+- 离线内置 [physica 0.9.5](https://typst.app/universe/package/physica/) 和 [MiTeX 0.2.8](https://typst.app/universe/package/mitex/)。不会联网下载缺失的包，也不能读取本地文件。添加其他包时，将可信包解压至 `lib/typst/packages/preview/包名/版本/`，确保该目录直接包含 `typst.toml`，一并放入依赖包后重新构建、安装。
+- 面向公式，仅预览第一页。内置 New Computer Modern Math 和 Libertinus Serif 常规字体，中文说明建议写在代码块外。编译出错或超过 10 秒时保留源码，悬停查看错误。批注中的原始 HTML 按文本处理。
+- Offline only. The two package versions above ship with the plugin. To add a package, place its manifest and files under `lib/typst/packages/preview/<name>/<version>/`, include its dependencies and rebuild. Only the first page is displayed. Hover over failed source to see the diagnostic.
+
 ## Installation / 安装使用
 
-1. Go to the [Releases](https://github.com/Zhoas/zotero-md-annotations/releases) page and download the latest `.xpi` file.
-   前往 [Releases](https://github.com/Zhoas/zotero-md-annotations/releases) 页面下载最新的 `.xpi` 文件。
+1. Go to the [Releases](https://github.com/skq1998/zotero-md-annotations/releases) page and download the latest `.xpi` file.
+   前往 [Releases](https://github.com/skq1998/zotero-md-annotations/releases) 页面下载最新的 `.xpi` 文件。
 2. Open Zotero, go to `Tools -> Add-ons`.
    打开 Zotero，进入 `工具 -> 附加组件`。
 3. Click the gear icon and select `Install Add-on From File...`, then choose the downloaded `.xpi`.
@@ -33,6 +62,10 @@ Make annotations in Zotero 7/9 work as Markdown rather than pure text.
    打开任意 PDF，添加文本批注，你会发现批注框底部多出了一个 `MD预览` / `源码编辑` 的切换按钮。
 
 ## Changelog / 更新日志
+
+### v0.2.0
+- 支持 Zotero 11 的窗口生命周期与只读批注预览，保留原有最低版本要求。
+- 新增离线 Typst 行内公式、代码块和包导入，保留 KaTeX 语法。
 
 ### v0.1.3 (2026-09-06)
 - **修复 PDF 内批注弹窗（Popup）缩放与切换问题**：
@@ -58,7 +91,7 @@ Requirements: Python 3
 环境要求: Python 3
 
 ```bash
-git clone https://github.com/Zhoas/zotero-md-annotations.git
+git clone https://github.com/skq1998/zotero-md-annotations.git
 cd zotero-md-annotations
 python build.py
 ```

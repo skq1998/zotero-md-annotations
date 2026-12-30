@@ -1,26 +1,22 @@
-import os
-import zipfile
+import json
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
 
-plugin_dir = os.path.dirname(os.path.abspath(__file__))
-out_xpi = os.path.join(plugin_dir, "zotero-md-annotations-release_v0.1.3.xpi")
+root = Path(__file__).resolve().parent
+version = json.loads((root / "manifest.json").read_text())["version"]
+output = root / f"zotero-md-annotations-release_v{version}.xpi"
+packages = root / "lib/typst/packages"
+index = {}
+for manifest in sorted(packages.glob("*/*/*/typst.toml")):
+    folder = manifest.parent
+    namespace, name, release = folder.relative_to(packages).parts
+    spec = f"@{namespace}/{name}:{release}"
+    index[spec] = [path.relative_to(folder).as_posix()
+                   for path in sorted(folder.rglob("*")) if path.is_file()]
 
-if os.path.exists(out_xpi):
-    os.remove(out_xpi)
-
-include_files = ["manifest.json", "bootstrap.js"]
-include_dirs = ["lib"]
-
-with zipfile.ZipFile(out_xpi, "w", zipfile.ZIP_DEFLATED) as zf:
-    for f in include_files:
-        p = os.path.join(plugin_dir, f)
-        if os.path.exists(p):
-            zf.write(p, arcname=f)
-    for d in include_dirs:
-        dir_path = os.path.join(plugin_dir, d)
-        for root, _, files in os.walk(dir_path):
-            for file in files:
-                full_path = os.path.join(root, file)
-                rel_path = os.path.relpath(full_path, plugin_dir)
-                zf.write(full_path, arcname=rel_path)
-
-print(f"Successfully built {out_xpi} ({os.path.getsize(out_xpi)} bytes)")
+with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+    for path in [root / "manifest.json", root / "bootstrap.js", *sorted((root / "lib").rglob("*"))]:
+        if path.is_file():
+            archive.write(path, path.relative_to(root))
+    archive.writestr("lib/typst/packages.json", json.dumps(index))
+print(f"Built {output} ({output.stat().st_size} bytes)")

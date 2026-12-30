@@ -14,37 +14,112 @@ function logToFile(msg) {
     } catch(e) {}
 }
 
+const typstHost = 'zotero-md-annotations-typst';
+
+function mountTypst(uri) {
+    const handler = Services.io.getProtocolHandler('resource').QueryInterface(Ci.nsIResProtocolHandler);
+    handler.setSubstitution(typstHost, uri ? Services.io.newURI(uri + 'lib/typst/') : null);
+}
+
+// Keep Markdown synchronous. Replace only the original placeholder when compilation finishes.
+function setupTypst(md, win) {
+    const rules = md.renderer.rules;
+    const fence = rules.fence;
+    const inline = rules.code_inline;
+    rules.fence = (tokens, i, ...args) => {
+        if (tokens[i].info.trim() !== 'typst') return fence(tokens, i, ...args);
+        return '<pre class="md-typst">' + md.utils.escapeHtml(tokens[i].content) + '</pre>\n';
+    };
+    rules.code_inline = (tokens, i, ...args) => {
+        const match = /^typst:\s*([\s\S]+)$/.exec(tokens[i].content);
+        if (!match) return inline(tokens, i, ...args);
+        return '<code class="md-typst">' + md.utils.escapeHtml(match[1]) + '</code>';
+    };
+
+    let worker, timer;
+    const jobs = [];
+    function stop() {
+        win.clearTimeout(timer);
+        if (worker) {
+            worker.onmessage = worker.onerror = null;
+            worker.terminate();
+        }
+        worker = null;
+    }
+    function finish({ svg, error }) {
+        win.clearTimeout(timer);
+        const job = jobs.shift();
+        if (!job) return;
+        const { node, source } = job;
+        if (node.isConnected) {
+            if (svg) {
+                // Load as an inert image. Never insert SVG markup in the privileged document.
+                const image = node.ownerDocument.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+                image.alt = source;
+                image.onload = () => node.replaceChildren(image);
+                image.onerror = () => { node.title = 'Typst: SVG load failed'; };
+                image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+            } else {
+                node.title = 'Typst: ' + error;
+                node.classList.add('md-typst-error');
+            }
+        }
+        next();
+    }
+    function fail(message) {
+        stop();
+        finish({ error: message });
+    }
+    function next() {
+        while (jobs.length && !jobs[0].node.isConnected) jobs.shift();
+        if (!jobs.length) {
+            timer = win.setTimeout(stop, 60000);
+            return;
+        }
+        try {
+            if (!worker) {
+                worker = new win.Worker('resource://' + typstHost + '/worker.js');
+                worker.onmessage = event => finish(event.data);
+                worker.onerror = event => fail(event.message);
+            }
+            timer = win.setTimeout(() => fail('Compilation timed out'), 10000);
+            worker.postMessage(jobs[0].source);
+        } catch (e) {
+            win.queueMicrotask(() => fail(e.message));
+        }
+    }
+    return {
+        render(element) {
+            const nodes = element.querySelectorAll('.md-typst');
+            if (!nodes.length) return;
+            // Library rows are inserted immediately after rendering.
+            win.queueMicrotask(() => {
+                const busy = jobs.length > 0;
+                for (const node of nodes) {
+                    if (!node.isConnected) continue;
+                    const source = node.textContent;
+                    jobs.push({ node, source: node.localName === 'code' ? '$' + source + '$' : source });
+                }
+                if (!busy && jobs.length) {
+                    win.clearTimeout(timer);
+                    next();
+                }
+            });
+        },
+        dispose() {
+            jobs.length = 0;
+            stop();
+        }
+    };
+}
+
 var ZoteroMarkdownAnnotations = {
     id: 'zotero-md-annotations@zhoas.com',
     
-    init({ id, version, rootURI }) {
-        this.rootURI = rootURI;
-        this.initialized = false;
-        this.timers = [];
-    },
-
-    async startup() {
-        if (this.initialized) return;
-        logToFile("Plugin v0.1.3 startup called");
-        let mainWindow = Zotero.getMainWindow();
-        if (mainWindow) {
-            this.injectIntoMainWindow(mainWindow);
-        }
-        this.initialized = true;
-    },
-
-    shutdown() {
-        let mainWindow = Zotero.getMainWindow();
-        if (mainWindow) {
-            this.timers.forEach(t => mainWindow.clearInterval(t));
-            this.timers = [];
-        }
-        this.initialized = false;
-    },
+    windows: new Map(),
 
     injectIntoMainWindow(win) {
-        if (!win || !win.document) return;
-
+        if (!win?.document || this.windows.has(win)) return;
         try {
             Services.scriptloader.loadSubScript(this.rootURI + 'lib/markdown-it.min.js', win);
             try { Services.scriptloader.loadSubScript(this.rootURI + 'lib/katex.min.js', win); } catch(e){}
@@ -53,7 +128,7 @@ var ZoteroMarkdownAnnotations = {
             
             let md = null;
             if (win.markdownit) {
-                md = win.markdownit({ html: true, linkify: true, breaks: true, xhtmlOut: true });
+                md = win.markdownit({ html: false, linkify: true, breaks: true, xhtmlOut: true });
                 if (win.katex) {
                     md.use(function(md) {
                         let katex = win.katex;
@@ -186,11 +261,11 @@ var ZoteroMarkdownAnnotations = {
                         });
                         md.renderer.rules.math_inline = function(tokens, idx) {
                             try { return katex.renderToString(tokens[idx].content, { throwOnError: false, strict: false, displayMode: false, output: 'html' }); }
-                            catch (err) { return tokens[idx].content; }
+                            catch (err) { return md.utils.escapeHtml(tokens[idx].content); }
                         };
                         md.renderer.rules.math_block = function(tokens, idx) {
                             try { return "<p>" + katex.renderToString(tokens[idx].content, { throwOnError: false, strict: false, displayMode: true, output: 'html' }) + "</p>"; }
-                            catch (err) { return "<p>" + tokens[idx].content + "</p>"; }
+                            catch (err) { return "<p>" + md.utils.escapeHtml(tokens[idx].content) + "</p>"; }
                         };
                     });
                 }
@@ -260,6 +335,11 @@ var ZoteroMarkdownAnnotations = {
                 .my-markdown-rendered-view li { margin-bottom: 0.2em !important; display: list-item !important; }
                 .katex { font-family: "Cambria Math", "Latin Modern Math", serif !important; font-size: 1.1em; }
                 
+                .md-typst { overflow-x: auto; margin: 0.3em 0; }
+                pre.md-typst { text-align: center; }
+                .md-typst img { vertical-align: middle; max-width: none; }
+                .md-typst-error { text-decoration: underline dotted; cursor: help; }
+                @media (prefers-color-scheme: dark) { .md-typst img { filter: invert(1); } }
                 .md-toggle-btn { position: absolute; top: -24px; right: 0px; z-index: 9999; background: #f0f0f0; border: 1px solid #ccc; border-radius: 3px; padding: 2px 6px; font-size: 11px; cursor: pointer; color: #333; }
                 .md-toggle-btn:hover { background: #e0e0e0; }
 .my-markdown-rendered-view table { border-collapse: collapse !important; margin: 0.6em 0 !important; width: 100% !important; max-width: 100% !important; display: table !important; font-size: 12px; } .my-markdown-rendered-view th, .my-markdown-rendered-view td { border: 1px solid rgba(128,128,128,0.35) !important; padding: 5px 8px !important; text-align: left; } .my-markdown-rendered-view th { background: rgba(128,128,128,0.12) !important; font-weight: bold !important; } .my-markdown-rendered-view tr:nth-child(even) td { background: rgba(128,128,128,0.04); } .katex-display { display: block !important; margin: 0.6em 0 !important; text-align: center !important; overflow-x: auto !important; overflow-y: hidden !important; padding: 2px 0 !important; }
@@ -355,9 +435,9 @@ var ZoteroMarkdownAnnotations = {
                 s = s
                     .replace(/<br\s*[\/]?>/gi, '\n')
                     .replace(/<\/p>/gi, '\n\n')
-                    .replace(/<p[^>]*>/gi, '')
+                    .replace(/<p(?:\s[^>]*)?>/gi, '')
                     .replace(/<\/div>/gi, '\n')
-                    .replace(/<div[^>]*>/gi, '')
+                    .replace(/<div(?:\s[^>]*)?>/gi, '')
                     .replace(/&nbsp;/gi, ' ')
                     .replace(/&lt;/gi, '<')
                     .replace(/&gt;/gi, '>')
@@ -366,7 +446,7 @@ var ZoteroMarkdownAnnotations = {
                     .replace(/&#39;/gi, "'")
                     .replace(/\r\n/g, '\n')
                     .replace(/\r/g, '\n');
-                s = s.replace(/<[^>]+>/g, '');
+                s = s.replace(/<\/?(?:b|i|u|strong|em|sub|sup|span|s)(?:\s[^>]*)?>/gi, '');
                 return s;
             }
 
@@ -401,8 +481,7 @@ var ZoteroMarkdownAnnotations = {
                             node.style.display = '';
                         } else {
                             try {
-                                let renderedHTML = md.render(rawText);
-                                setSafeHTML(rDiv, renderedHTML, doc, win);
+                                renderInto(rDiv, rawText);
                                 node.style.display = 'none';
                                 rDiv.style.display = 'block';
                             } catch(err) {
@@ -426,8 +505,7 @@ var ZoteroMarkdownAnnotations = {
                     renderedDiv.className = 'my-markdown-rendered-view md-in-library-sidebar';
 
                     try {
-                        let renderedHTML = md.render(rawText);
-                        setSafeHTML(renderedDiv, renderedHTML, doc, win);
+                        renderInto(renderedDiv, rawText);
                         node.style.display = 'none';
                         renderedDiv.style.display = 'block';
                     } catch(err) {
@@ -464,6 +542,12 @@ var ZoteroMarkdownAnnotations = {
                 return text.replace(/^\n/, '');
             }
 
+            const typst = setupTypst(md, win);
+            function renderInto(element, text) {
+                setSafeHTML(element, md.render(text), element.ownerDocument, win);
+                typst.render(element);
+            }
+
             let timerId = win.setInterval(() => {
                 if (!md) return;
                 try {
@@ -486,14 +570,14 @@ var ZoteroMarkdownAnnotations = {
                     let targets = [];
                     function scan(root, docName) {
                         if (!root || !root.querySelectorAll) return;
-                        let found = root.querySelectorAll('[contenteditable="true"], [contenteditable=""], [data-testid="annotation-comment"]');
+                        let found = root.querySelectorAll('[contenteditable="true"], [contenteditable=""], [data-testid="annotation-comment"], .comment .content[role="textbox"][contenteditable="false"]');
                         for (let i = 0; i < found.length; i++) {
                             let node = found[i];
-                            if (node.classList.contains('my-markdown-rendered-view')) continue;
+                            if (node.closest('.my-markdown-rendered-view')) continue;
                             if (node.closest && node.closest('annotation-row')) continue;
                             
                             let inPopup = false;
-                            let isComment = false;
+                            let isComment = node.matches('[data-testid="annotation-comment"]');
                             let pScan = node.parentElement;
                             while (pScan) {
                                 let testid = (pScan.dataset && pScan.dataset.testid) ? pScan.dataset.testid.toLowerCase() : '';
@@ -503,7 +587,7 @@ var ZoteroMarkdownAnnotations = {
                                 pScan = pScan.parentElement;
                             }
                             
-                            if (!inPopup && !isComment) continue;
+                            if (!isComment) continue;
                             targets.push({ node, docName, inPopup });
                         }
                     }
@@ -589,9 +673,8 @@ var ZoteroMarkdownAnnotations = {
                                             if (toggleBtn) toggleBtn.innerText = 'MD预览';
                                         } else {
                                             try {
-                                                let html = md.render(currentText);
                                                 let innerDiv = renderedDiv.firstElementChild || renderedDiv;
-                                                innerDiv.innerHTML = html;
+                                                renderInto(innerDiv, currentText);
                                                 node.style.display = 'none';
                                                 renderedDiv.style.display = 'block';
                                                 if (toggleBtn) toggleBtn.innerText = '源码编辑';
@@ -639,8 +722,7 @@ var ZoteroMarkdownAnnotations = {
                                     node.style.display = '';
                                 } else {
                                     try {
-                                        let html = md.render(rawText);
-                                        innerDiv.innerHTML = html;
+                                        renderInto(innerDiv, rawText);
                                         node.style.display = 'none';
                                         renderedDiv.style.display = 'block';
                                     } catch(err) {
@@ -779,8 +861,7 @@ var ZoteroMarkdownAnnotations = {
                                                     if (btn) btn.innerText = 'MD预览';
                                                 } else {
                                                     try {
-                                                        let html = md.render(currentText);
-                                                        innerDiv.innerHTML = html;
+                                                        renderInto(innerDiv, currentText);
                                                         node.style.display = 'none';
                                                         renderedDiv.style.display = 'block';
                                                         if (btn) btn.innerText = '源码编辑';
@@ -851,7 +932,8 @@ var ZoteroMarkdownAnnotations = {
                                             renderedDiv.style.display = 'none';
                                             node.style.display = '';
                                             if (node.getAttribute('contenteditable') === 'false') {
-                                                node.setAttribute('contenteditable', 'true');
+                                                toggleBtn.innerText = 'MD预览';
+                                                return;
                                             }
                                             if (w) node.style.width = w;
                                             if (h) node.style.height = h;
@@ -888,25 +970,38 @@ var ZoteroMarkdownAnnotations = {
                     logToFile("scan timer error: " + e.message);
                 }
             }, 400);
-            this.timers.push(timerId);
-            
-        } catch (e) { }
+            this.windows.set(win, { timerId, typst });
+        } catch (e) {
+            logToFile("Window setup failed: " + e);
+        }
     }
 };
 
 function install(data, reason) {}
 function uninstall(data, reason) {}
 function startup(data, reason) {
-    ZoteroMarkdownAnnotations.init(data);
-    ZoteroMarkdownAnnotations.startup();
+    ZoteroMarkdownAnnotations.rootURI = data.rootURI;
+    mountTypst(data.rootURI);
+    for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
+        onMainWindowLoad({ window });
+    }
+}
+function onMainWindowLoad({ window }) {
+    ZoteroMarkdownAnnotations.injectIntoMainWindow(window);
 }
 function shutdown(data, reason) {
-    ZoteroMarkdownAnnotations.shutdown();
-    
+    for (const window of ZoteroMarkdownAnnotations.windows.keys()) {
+        onMainWindowUnload({ window });
+    }
+    mountTypst(null);
+}
+function onMainWindowUnload({ window: win }) {
+    const state = ZoteroMarkdownAnnotations.windows.get(win);
+    if (!state) return;
+    ZoteroMarkdownAnnotations.windows.delete(win);
+    win.clearInterval(state.timerId);
+    state.typst.dispose();
     try {
-        let win = Zotero.getMainWindow();
-        if (!win) return;
-        
         let docs = [win.document];
         let frames = win.document.querySelectorAll('iframe, browser');
         frames.forEach(f => { if(f.contentDocument) docs.push(f.contentDocument); });
@@ -935,6 +1030,7 @@ function shutdown(data, reason) {
                     try { e._mdMutationObserver.disconnect(); } catch(err) {}
                     delete e._mdMutationObserver;
                 }
+                e.classList.remove('md-in-sidebar', 'md-in-popup');
                 delete e.dataset.mdRendered;
                 e.style.display = '';
             });

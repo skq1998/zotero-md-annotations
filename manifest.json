@@ -1,16 +1,16 @@
 {
   "manifest_version": 2,
   "name": "Zotero Markdown Annotations",
-  "version": "0.1.3",
-  "description": "Render Markdown natively within Zotero PDF annotation comments.",
+  "version": "0.2.0",
+  "description": "Render Markdown, KaTeX and Typst offline within Zotero PDF annotation comments.",
   "author": "Zhoas & Gemini",
-  "homepage_url": "https://github.com/Zhoas/zotero-md-annotations",
+  "homepage_url": "https://github.com/skq1998/zotero-md-annotations",
   "applications": {
     "zotero": {
       "id": "zotero-md-annotations@zhoas.com",
       "update_url": "https://raw.githubusercontent.com/Zhoas/zotero-md-annotations/main/updates.json",
       "strict_min_version": "8.0-beta.21",
-      "strict_max_version": "10.99.99"
+      "strict_max_version": "11.99.99"
     }
   },
   "web_accessible_resources": [
