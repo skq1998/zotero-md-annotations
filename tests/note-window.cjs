@@ -8,7 +8,7 @@ async function run() {
     const annotation = {id: 'A', type: 'note', comment: 'hello', position: {pageIndex: 2},
         tags: [{name: '#md'}, {name: 'keep'}]};
     const calls = [], errors = [], controls = {};
-    let text, save, close, closed = false, preference;
+    let text, edit, close, closed = false, preference;
     const listeners = {}, timers = new Map();
     let persisted = annotation.comment, writes = 0;
     const manager = {
@@ -53,7 +53,7 @@ async function run() {
     };
     const hooks = {ready() {}, mount(doc, host, initial, changed) {
         text = initial;
-        save = changed;
+        edit = value => { text = value; changed(); };
         return {focus() {}, text: () => text};
     }};
     vm.runInNewContext(fs.readFileSync(path.join(root, 'lib/note-window.js'), 'utf8'), context);
@@ -72,43 +72,63 @@ async function run() {
         timers.delete(callback);
         callback();
     };
-    save(text = 'idle');
+    assert.equal(writes, 1); // First open adds the tag, independent of text edits.
+    writes = 0;
+    edit('idle');
+    assert.equal(annotation.comment, 'hello');
+    assert.equal(manager._unsavedAnnotations.size, 0);
     assert.equal(writes, 0);
-    fire(500);
+    fire(2000);
     assert.equal(persisted, 'idle');
     assert.equal(controls.status.textContent, '已保存');
     assert.equal(manager._skipAnnotationSavingDebounce, undefined);
-    save(text = 'continuous 1');
-    const deadline = [...timers.keys()].find(fn => timers.get(fn) === 3000);
-    save(text = 'continuous 2');
+    edit('continuous 1');
+    const deadline = [...timers.keys()].find(fn => timers.get(fn) === 10000);
+    const idle = [...timers.keys()].find(fn => timers.get(fn) === 2000);
+    for (let i = 0; i < 100; i++) edit('draft ' + i);
+    edit('continuous 2');
+    assert.ok(!timers.has(idle));
+    assert.equal(timers.size, 2);
+    assert.equal(annotation.comment, 'idle');
+    assert.equal(writes, 1);
     assert.ok(timers.has(deadline));
-    fire(3000);
+    fire(10000);
+    assert.equal(timers.size, 0);
     assert.equal(persisted, 'continuous 2');
-    save(text = 'blur');
+    edit('blur');
     listeners.blur();
     assert.equal(persisted, 'blur');
     for (const modifier of ['ctrlKey', 'metaKey']) {
-        save(text = modifier);
+        edit(modifier);
         listeners.keydown({key: 's', [modifier]: true, preventDefault() {}, stopImmediatePropagation() {}});
         assert.equal(persisted, modifier);
     }
-    save(text = 'button');
+    edit('button');
     controls.save.onclick();
     assert.equal(persisted, 'button');
     assert.equal(writes, 6);
     listeners.blur();
     assert.equal(writes, 6);
-    save(text = 'changed');
+    edit('temporary');
+    edit('button'); // Undo before a save should not send any change.
+    fire(2000);
+    assert.equal(writes, 6);
+    edit('changed');
     await close({preventDefault() {}});
     assert.equal(persisted, 'changed');
     assert.ok(closed);
     closed = false;
+    edit('local draft');
     annotation.comment = 'external edit';
-    save(text = 'local draft');
     await close({preventDefault() {}});
     assert.equal(annotation.comment, 'external edit');
     assert.equal(errors.length, 1);
     assert.ok(!closed);
+    annotation.comment = persisted;
+    edit('unload draft');
+    listeners.unload();
+    assert.equal(persisted, 'unload draft');
+    assert.equal(timers.size, 0);
     annotation.type = 'highlight';
     assert.throws(() => context.setup(child, reader, 'A', hooks), /Note unavailable/);
     console.log('Note tags, return destination, geometry, autosave, shortcuts, close, conflict and type checks passed');

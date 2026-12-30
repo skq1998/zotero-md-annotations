@@ -52,7 +52,7 @@ function snippetKey(view, event, suite) {
     return true;
 }
 
-export function mount(parent, source, save, render) {
+export function mount(parent, source, onChange, render) {
     const field = preview(render);
     const view = new EditorView({
         parent, doc: source,
@@ -61,7 +61,7 @@ export function mount(parent, source, save, render) {
             EditorView.lineWrapping, stops, field,
             EditorView.contentAttributes.of({'aria-label': 'Markdown 批注', spellcheck: 'false'}),
             EditorView.updateListener.of(update => {
-                if (update.docChanged) save(update.state.doc.toString());
+                if (update.docChanged) onChange();
             })
         ]
     });

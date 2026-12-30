@@ -822,10 +822,10 @@ var ZoteroMarkdownAnnotations = {
                 node.style.display = 'none';
                 try {
                     state.cm ||= loadEditor(frame);
-                    const save = text => {
+                    const save = () => {
                         if (disposed || !node.isConnected || id !== node.id || !live.has(node)) return;
                         // Zotero reads the native field on input and owns persistence and synchronization.
-                        node.innerText = text;
+                        node.innerText = editor.text();
                         node.dispatchEvent(new frame.InputEvent('input', {bubbles: true, inputType: 'insertText'}));
                     };
                     const editor = state.cm.mount(host, initial, save, (element, text) =>
@@ -1193,11 +1193,11 @@ var ZoteroMarkdownAnnotations = {
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
                 const child = api.openNote(reader, annotation, {
                     url: 'resource://' + typstHost + '/note.xhtml',
-                    mount(doc, host, initial, save) {
+                    mount(doc, host, initial, onChange) {
                         injectStyle(doc);
                         const frame = doc.defaultView;
                         const cm = loadEditor(frame);
-                        const editor = cm.mount(host, initial, save, (element, text) =>
+                        const editor = cm.mount(host, initial, onChange, (element, text) =>
                             renderInto(element, text, element, true));
                         live.set(host, {host, editor});
                         frame.addEventListener('keydown', onSnippet, true);
