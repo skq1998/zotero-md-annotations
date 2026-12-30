@@ -193,13 +193,70 @@ function workerSlot(win, script) {
     return { request, close, busy: false };
 }
 
+function loadImage(win, url) {
+    const img = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+    return new Promise((resolve, reject) => {
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('SVG load failed'));
+        img.src = url;
+    });
+}
+function drawImage(win, img, width, height, fill) {
+    const canvas = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: !fill });
+    if (fill) {
+        context.fillStyle = fill;
+        context.fillRect(0, 0, width, height);
+    }
+    context.drawImage(img, 0, 0, width, height);
+    return { canvas, context };
+}
+const svgURL = svg => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+
+// Tall inline formulas and packages such as wicked draw outside of the space they
+// reserve. Use a wide margin, then cut it back to the usual one where it stayed empty.
+const wideMargin = 60, usualMargin = 3;
+async function trimMargin(svg, win) {
+    const size = /\bviewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+    if (!size) return svg;
+    const [width, height] = [Number(size[1]), Number(size[2])];
+    const w = Math.min(4000, Math.ceil(width * 2)), h = Math.min(4000, Math.ceil(height * 2));
+    const { context } = drawImage(win, await loadImage(win, svgURL(svg)), w, h);
+    const pixels = new Uint32Array(context.getImageData(0, 0, w, h).data.buffer);
+    let left = w, right = -1, top = h, bottom = -1;
+    for (let y = 0, i = 0; y < h; y++) {
+        for (let x = 0; x < w; x++, i++) {
+            if (!pixels[i]) continue;
+            if (x < left) left = x;
+            if (x > right) right = x;
+            if (y < top) top = y;
+            bottom = y;
+        }
+    }
+    if (right < 0) return svg;
+    const spare = wideMargin - usualMargin;
+    const cut = space => Math.max(0, Math.min(spare, space - usualMargin));
+    const x = cut(left * width / w), y = cut(top * height / h);
+    const boxWidth = width - x - cut((w - 1 - right) * width / w);
+    const boxHeight = height - y - cut((h - 1 - bottom) * height / h);
+    return svg.replace(/<svg\b[^>]*>/, tag => tag
+        .replace(/\bviewBox="[^"]*"/, `viewBox="${x} ${y} ${boxWidth} ${boxHeight}"`)
+        .replace(/\bwidth="[^"]*"/, `width="${boxWidth}pt"`)
+        .replace(/\bheight="[^"]*"/, `height="${boxHeight}pt"`));
+}
+
 async function compileTypst(slot, source, win, alive) {
+    // Leave pages alone if the formula sets them up by itself.
+    const trim = !/\bpage\(/.test(source);
+    const code = trim ? `#set page(margin: ${wideMargin}pt)\n` + source : source;
     const requested = new Set();
     while (alive()) {
-        const result = await slot.request(source);
+        const result = await slot.request(code);
         if (!result.missing) {
             if (!result.svg) throw new Error(result.error || 'Empty output');
-            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(result.svg);
+            return svgURL(trim ? await trimMargin(result.svg, win) : result.svg);
         }
         if (!alive()) return;
         const spec = result.missing;
@@ -2064,10 +2121,46 @@ function addFreeHighlightItem({reader, append}) {
     });
 }
 
-let releaseNotes;
+// Pictures for notes. White paper keeps them readable in dark mode, and extra pixels sharp.
+function typstPainter() {
+    let slot, owner, queue = Promise.resolve();
+    async function paint(code) {
+        const win = Zotero.getMainWindow();
+        if (!win) throw new Error('No window');
+        if (owner !== win) {
+            slot?.close();
+            slot = workerSlot(win, 'typst/worker.js');
+            owner = win;
+        }
+        const url = await compileTypst(slot, code, win, () => owner === win);
+        if (!url) throw new Error('Cancelled');
+        const img = await loadImage(win, url);
+        const width = Math.ceil(img.naturalWidth), height = Math.ceil(img.naturalHeight);
+        if (!width || !height) throw new Error('Empty output');
+        const scale = Math.min(4, 8000 / width, 8000 / height);
+        const { canvas } = drawImage(win, img, Math.round(width * scale), Math.round(height * scale), 'white');
+        return { url: canvas.toDataURL('image/png'), width, height };
+    }
+    return {
+        // The worker takes one request at a time.
+        draw(code) {
+            const result = queue.then(() => paint(code));
+            queue = result.catch(() => {});
+            return result;
+        },
+        close(win = owner) {
+            if (!owner || owner !== win) return;
+            owner = null;
+            slot.close();
+        }
+    };
+}
+
+let releaseNotes, notePainter;
 function connectNotes(rootURI) {
     const scope = {};
     for (const file of ['annotation-ui.js', 'note-math.js']) Services.scriptloader.loadSubScript(rootURI + 'lib/' + file, scope);
+    notePainter = typstPainter();
     let converter;
     const load = () => {
         const sandbox = new Cu.Sandbox(Services.scriptSecurityManager.createNullPrincipal({}), {wantXrays: false});
@@ -2077,8 +2170,10 @@ function connectNotes(rootURI) {
         ['markdown-worker.js', 'tex2typst.min.js', 'note-html.js'].forEach(run);
         return sandbox;
     };
-    releaseNotes = scope.installNoteMath(Zotero.EditorInstanceUtilities, {
-        convert: text => String((converter ||= load()).noteHTML(text)),
+    releaseNotes = scope.installNoteMath(Zotero.EditorInstanceUtilities, Zotero.EditorInstance.prototype, {
+        convert: (text, images = {}) => String((converter ||= load()).noteHTML(text, JSON.stringify(images))),
+        typstIn: text => JSON.parse((converter ||= load()).noteTypst(text)),
+        draw: notePainter.draw,
         quoteMarkdown: scope.quoteMarkdown,
         parseHTML: html => new DOMParser().parseFromString(html, 'text/html'),
         onError: e => logToFile('Note conversion: ' + e.message)
@@ -2106,6 +2201,7 @@ function shutdown(data, reason) {
     }
     Zotero.Reader.unregisterEventListener('createColorContextMenu', addFreeHighlightItem);
     releaseNotes?.();
+    notePainter?.close();
     mountTypst(null);
 }
 function cleanDocument(doc) {
@@ -2145,6 +2241,7 @@ function cleanDocument(doc) {
     delete doc._mdStyleInjected;
 }
 function onMainWindowUnload({ window: win }) {
+    notePainter?.close(win);
     const state = ZoteroMarkdownAnnotations.windows.get(win);
     if (!state) return;
     ZoteroMarkdownAnnotations.windows.delete(win);
