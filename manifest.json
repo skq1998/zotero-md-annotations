@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
-  "name": "Zotero Markdown Annotations",
-  "version": "0.3.3",
+  "name": "Zotero Markdown Annotations (Performance Beta)",
+  "version": "1.0.0-beta.1",
   "description": "Render Markdown, KaTeX and Typst with package caching within Zotero PDF annotation comments.",
   "author": "Zhoas & Gemini",
   "homepage_url": "https://github.com/skq1998/zotero-md-annotations",
@@ -9,7 +9,7 @@
     "zotero": {
       "id": "zotero-md-annotations@zhoas.com",
       "update_url": "https://raw.githubusercontent.com/skq1998/zotero-md-annotations/release-assets/updates.json",
-      "strict_min_version": "8.0-beta.21",
+      "strict_min_version": "11.0",
       "strict_max_version": "11.99.99"
     }
   },

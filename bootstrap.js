@@ -18,7 +18,7 @@ const typstHost = 'zotero-md-annotations-typst';
 
 function mountTypst(uri) {
     const handler = Services.io.getProtocolHandler('resource').QueryInterface(Ci.nsIResProtocolHandler);
-    handler.setSubstitution(typstHost, uri ? Services.io.newURI(uri + 'lib/typst/') : null);
+    handler.setSubstitution(typstHost, uri ? Services.io.newURI(uri + 'lib/') : null);
 }
 
 const packageDownloads = new Map();
@@ -150,141 +150,147 @@ function previewCache(limit) {
     };
 }
 
-// Keep Markdown synchronous. Replace only the original placeholder when compilation finishes.
-function setupTypst(md, win) {
-    const rules = md.renderer.rules;
-    const fence = rules.fence;
-    const inline = rules.code_inline;
-    rules.fence = (tokens, i, ...args) => {
-        if (tokens[i].info.trim() !== 'typst') return fence(tokens, i, ...args);
-        return '<pre class="md-typst">' + md.utils.escapeHtml(tokens[i].content) + '</pre>\n';
-    };
-    rules.code_inline = (tokens, i, ...args) => {
-        const match = /^typst:\s*([\s\S]+)$/.exec(tokens[i].content);
-        if (!match) return inline(tokens, i, ...args);
-        return '<code class="md-typst">' + md.utils.escapeHtml(match[1]) + '</code>';
-    };
+// Only skip text that cannot contain Markdown, linkified URLs or formulas.
+function needsPreview(text) {
+    return /[$\x60*_~<>#|[\]\\@&:.!\n]|^\s*[-+=]/.test(text);
+}
 
-    let worker, timer;
-    const jobs = [];
-    const images = previewCache(2 * 1024 * 1024);
-    function stop() {
-        win.clearTimeout(timer);
-        if (worker) {
-            worker.onmessage = worker.onerror = null;
-            worker.terminate();
-        }
+// Each slot owns a lazy, reusable worker. Package requests never include annotation text.
+function workerSlot(win, script) {
+    let worker, idle, abort;
+    function close() {
+        win.clearTimeout(idle);
+        worker?.terminate();
         worker = null;
+        abort?.();
     }
-    function finish({ svg, error, cached }) {
-        win.clearTimeout(timer);
-        const job = jobs.shift();
-        if (!job) return;
-        const { node, source } = job;
-        if (node.isConnected) {
-            if (svg || cached) {
-                // Load as an inert image. Never insert SVG markup in the privileged document.
-                const image = node.ownerDocument.createElementNS('http://www.w3.org/1999/xhtml', 'img');
-                image.alt = source;
-                image.onload = () => {
-                    node.replaceChildren(image);
-                    const view = node.closest('.md-in-popup');
-                    if (view) fitFormulaPopup(view);
-                };
-                image.onerror = () => { node.title = 'Typst: SVG load failed'; };
-                const url = cached || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-                if (!cached) images.put(source, url);
-                image.src = url;
-            } else {
-                node.title = 'Typst: ' + error;
-                node.classList.add('md-typst-error');
+    function request(data) {
+        win.clearTimeout(idle);
+        return new Promise((resolve, reject) => {
+            worker ??= new win.Worker('resource://' + typstHost + '/' + script);
+            const timer = win.setTimeout(() => fail('Compilation timed out'), 10000);
+            function clear() {
+                win.clearTimeout(timer);
+                abort = null;
+                if (worker) worker.onmessage = worker.onerror = null;
             }
+            function fail(message) {
+                clear();
+                close();
+                reject(new Error(message));
+            }
+            abort = () => fail('Cancelled');
+            worker.onerror = e => fail(e.message);
+            worker.onmessage = e => {
+                clear();
+                idle = win.setTimeout(close, 60000);
+                resolve(e.data);
+            };
+            try { worker.postMessage(data); } catch (e) { fail(e.message); }
+        });
+    }
+    return { request, close, busy: false };
+}
+
+async function compileTypst(slot, source, win, alive) {
+    const requested = new Set();
+    while (alive()) {
+        const result = await slot.request(source);
+        if (!result.missing) {
+            if (!result.svg) throw new Error(result.error || 'Empty output');
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(result.svg);
         }
-        next();
-    }
-    function fail(message) {
-        stop();
-        finish({ error: message });
-    }
-    function send(data) {
-        timer = win.setTimeout(() => fail('Compilation timed out'), 10000);
-        worker.postMessage(data);
-    }
-    async function receive({ data }) {
-        win.clearTimeout(timer);
-        const job = jobs[0];
-        if (!job) return;
-        try {
-            if (data.missing || data.invalid) {
-                if (data.invalid && !job.pkg?.cached) throw new Error(data.invalid);
-                const spec = data.missing || job.pkg.spec;
-                if (data.missing) {
-                    if (job.requested.has(spec)) throw new Error(data.error);
-                    if (job.requested.size >= 24) throw new Error('Package limit reached');
-                    job.requested.add(spec);
-                }
-                job.node.title = 'Typst: ' + spec;
-                const pkg = await resolvePackage(spec, win, Boolean(data.invalid));
-                if (jobs[0] !== job) return;
-                job.pkg = pkg;
-                send({ spec, bytes: pkg.bytes });
-            } else if (data.installed) {
-                if (data.installed !== job.pkg?.spec) throw new Error('Unexpected package');
-                await job.pkg.save?.();
-                if (jobs[0] !== job) return;
-                job.pkg = null;
-                job.node.removeAttribute('title');
-                send(job.source);
-            } else {
-                finish(data);
-            }
-        } catch (e) {
-            if (jobs[0] === job) fail((job.node.title || 'Package') + ' — ' + e.message);
+        if (!alive()) return;
+        const spec = result.missing;
+        if (requested.has(spec) || requested.size >= 24) throw new Error(result.error);
+        requested.add(spec);
+        let pkg = await resolvePackage(spec, win, false);
+        if (!alive()) return;
+        let reply = await slot.request({ spec, bytes: pkg.bytes });
+        if (reply.invalid && pkg.cached && alive()) {
+            pkg = await resolvePackage(spec, win, true);
+            if (!alive()) return;
+            reply = await slot.request({ spec, bytes: pkg.bytes });
         }
+        if (reply.installed !== spec) throw new Error(reply.invalid || 'Unexpected package');
+        await pkg.save?.();
     }
-    function next() {
-        while (jobs.length && !jobs[0].node.isConnected) jobs.shift();
-        if (!jobs.length) {
-            timer = win.setTimeout(stop, 60000);
-            return;
+}
+
+// One task per distinct source, with independent consumers for recycled DOM nodes.
+// priority() returns 0 for explicit work, 1 for visible cards, Infinity to park, -1 to discard.
+function renderPool(win, slots, compile, limit, wake) {
+    const cache = previewCache(limit);
+    const tasks = new Map();
+    const ready = new Set();
+    let disposed = false;
+
+    function rank(task) {
+        let best = Infinity;
+        for (const consumer of task.consumers) {
+            const priority = consumer.priority();
+            if (priority < 0) task.consumers.delete(consumer);
+            else best = Math.min(best, priority);
         }
-        try {
-            const cached = images.get(jobs[0].source);
-            if (cached) {
-                win.queueMicrotask(() => finish({ cached }));
-                return;
-            }
-            if (!worker) {
-                worker = new win.Worker('resource://' + typstHost + '/worker.js');
-                worker.onmessage = receive;
-                worker.onerror = event => fail(event.message);
-            }
-            send(jobs[0].source);
-        } catch (e) {
-            win.queueMicrotask(() => fail(e.message));
+        return best;
+    }
+    function complete(task, value, error) {
+        if (disposed || tasks.get(task.source) !== task) return;
+        tasks.delete(task.source);
+        if (value !== undefined) cache.put(task.source, value);
+        for (const consumer of task.consumers) {
+            ready.add({ ...consumer, value, error });
+        }
+        wake();
+    }
+    function pump() {
+        if (disposed) return;
+        const queue = [[], []];
+        for (const task of tasks.values()) {
+            const priority = rank(task);
+            if (!task.consumers.size) tasks.delete(task.source);
+            else if (!task.running && priority < Infinity) queue[priority].push(task);
+        }
+        for (const slot of slots) {
+            if (slot.busy) continue;
+            const task = queue[0].shift() || queue[1].shift();
+            if (!task) break;
+            task.running = slot.busy = true;
+            const alive = () => !disposed && tasks.get(task.source) === task;
+            compile(slot, task.source, alive)
+                .then(value => complete(task, value), e => complete(task, undefined, e.message))
+                .finally(() => { slot.busy = false; if (!disposed) wake(); });
         }
     }
     return {
-        render(element) {
-            const nodes = element.querySelectorAll('.md-typst');
-            if (!nodes.length) return;
-            // Library rows are inserted immediately after rendering.
-            win.queueMicrotask(() => {
-                const busy = jobs.length > 0;
-                for (const node of nodes) {
-                    if (!node.isConnected) continue;
-                    const source = node.textContent;
-                    jobs.push({ node, requested: new Set(), source: node.localName === 'code' ? '$' + source + '$' : source });
-                }
-                if (!busy && jobs.length) {
-                    win.clearTimeout(timer);
-                    next();
-                }
-            });
+        submit(source, priority, apply) {
+            if (disposed) return;
+            const value = cache.get(source);
+            if (value !== undefined) ready.add({ priority, apply, value });
+            else {
+                if (!tasks.has(source)) tasks.set(source, { source, consumers: new Set() });
+                tasks.get(source).consumers.add({ priority, apply });
+            }
+            wake();
+        },
+        pump,
+        paint(priority, deadline) {
+            for (const result of ready) {
+                const current = result.priority();
+                if (current < 0) ready.delete(result);
+                if (current !== priority) continue;
+                if (win.performance.now() >= deadline) return false;
+                ready.delete(result);
+                try { result.apply(result.value, result.error); }
+                catch (e) { logToFile('Preview failed: ' + e.message); }
+            }
+            return true;
         },
         dispose() {
-            jobs.length = 0;
-            stop();
+            disposed = true;
+            tasks.clear();
+            ready.clear();
+            slots.forEach(slot => slot.close());
         }
     };
 }
@@ -297,154 +303,13 @@ var ZoteroMarkdownAnnotations = {
     injectIntoMainWindow(win) {
         if (!win?.document || this.windows.has(win)) return;
         try {
-            Services.scriptloader.loadSubScript(this.rootURI + 'lib/markdown-it.min.js', win);
-            try { Services.scriptloader.loadSubScript(this.rootURI + 'lib/katex.min.js', win); } catch(e){}
-            try { Services.scriptloader.loadSubScript(this.rootURI + 'lib/katex-css.js', win); } catch(e){}
-            try { Services.scriptloader.loadSubScript(this.rootURI + 'lib/katex-fonts.js', win); } catch(e){}
-            
-            let md = null;
-            if (win.markdownit) {
-                md = win.markdownit({ html: false, linkify: true, breaks: true, xhtmlOut: true });
-                if (win.katex) {
-                    md.use(function(md) {
-                        let katex = win.katex;
-                        function isValidDelim(state, pos) {
-                            let max = state.posMax, can_open = true, can_close = true;
-                            let prevChar = pos > 0 ? state.src.charCodeAt(pos - 1) : -1;
-                            let nextChar = pos + 1 <= max ? state.src.charCodeAt(pos + 1) : -1;
-                            if (prevChar === 0x20 || prevChar === 0x09 || (nextChar >= 0x30 && nextChar <= 0x39)) can_close = false;
-                            if (nextChar === 0x20 || nextChar === 0x09) can_open = false;
-                            return { can_open: can_open, can_close: can_close };
-                        }
-                        function math_inline(state, silent) {
-                            let start, match, token, res, pos;
-                            if (state.src[state.pos] !== "$") return false;
-
-                            // Support $$...$$ inline display math
-                            if (state.src.slice(state.pos, state.pos + 2) === "$$") {
-                                start = state.pos + 2;
-                                match = start;
-                                while ((match = state.src.indexOf("$$", match)) !== -1) {
-                                    pos = match - 1;
-                                    while (state.src[pos] === "\\") pos -= 1;
-                                    if ((match - pos) % 2 === 1) break;
-                                    match += 2;
-                                }
-                                if (match === -1) {
-                                    if (!silent) state.pending += "$$";
-                                    state.pos = start;
-                                    return true;
-                                }
-                                if (!silent) {
-                                    token = state.push('math_block', 'math', 0);
-                                    token.block = true;
-                                    token.markup = "$$";
-                                    token.content = state.src.slice(start, match);
-                                }
-                                state.pos = match + 2;
-                                return true;
-                            }
-
-                            // Standard $...$ inline math
-                            res = isValidDelim(state, state.pos);
-                            if (!res.can_open) {
-                                if (!silent) state.pending += "$";
-                                state.pos += 1;
-                                return true;
-                            }
-                            start = state.pos + 1;
-                            match = start;
-                            while ((match = state.src.indexOf("$", match)) !== -1) {
-                                pos = match - 1;
-                                while (state.src[pos] === "\\") pos -= 1;
-                                if ((match - pos) % 2 === 1) break;
-                                match += 1;
-                            }
-                            if (match === -1) {
-                                if (!silent) state.pending += "$";
-                                state.pos = start;
-                                return true;
-                            }
-                            if (match - start === 0) {
-                                if (!silent) state.pending += "$$";
-                                state.pos = start + 1;
-                                return true;
-                            }
-                            res = isValidDelim(state, match);
-                            if (res.can_close) {
-                                if (!silent) {
-                                    token = state.push('math_inline', 'math', 0);
-                                    token.markup = "$";
-                                    token.content = state.src.slice(start, match);
-                                }
-                                state.pos = match + 1;
-                                return true;
-                            }
-                            if (!silent) state.pending += "$";
-                            state.pos = start;
-                            return true;
-                        }
-
-                        function math_block(state, startLine, endLine, silent) {
-                            let firstLine, lastLine, nextLine, lastPos,
-                                haveEndMarker = false,
-                                pos = state.bMarks[startLine] + state.tShift[startLine],
-                                max = state.eMarks[startLine];
-
-                            if (pos + 2 > max) { return false; }
-                            if (state.src.slice(pos, pos + 2) !== '$$') { return false; }
-
-                            firstLine = state.src.slice(pos + 2, max);
-
-                            if (silent) { return true; }
-
-                            if (firstLine.trim().slice(-2) === '$$') {
-                                // Single line expression: $$...$$
-                                firstLine = firstLine.trim().slice(0, -2);
-                                haveEndMarker = true;
-                                nextLine = startLine;
-                            } else {
-                                nextLine = startLine;
-                                for (;;) {
-                                    nextLine++;
-                                    if (nextLine >= endLine) { break; }
-                                    pos = state.bMarks[nextLine] + state.tShift[nextLine];
-                                    max = state.eMarks[nextLine];
-                                    if (pos < max && state.tShift[nextLine] < state.blkIndent) { break; }
-                                    if (state.src.slice(pos, max).trim().slice(-2) === '$$') {
-                                        lastPos = state.src.slice(0, max).lastIndexOf('$$');
-                                        lastLine = state.src.slice(pos, lastPos);
-                                        haveEndMarker = true;
-                                        break;
-                                    }
-                                }
-                            }
-
-                            state.line = nextLine + (haveEndMarker ? 1 : 0);
-                            let token = state.push('math_block', 'math', 0);
-                            token.block = true;
-                            token.content = (firstLine && firstLine.trim() ? firstLine + '\n' : '')
-                                + state.getLines(startLine + 1, nextLine, state.tShift[startLine], true)
-                                + (lastLine && lastLine.trim() ? lastLine : '');
-                            token.content = token.content.trim();
-                            token.map = [ startLine, state.line ];
-                            token.markup = '$$';
-                            return true;
-                        }
-                        md.inline.ruler.after('escape', 'math_inline', math_inline);
-                        md.block.ruler.after('blockquote', 'math_block', math_block, {
-                            alt: [ 'paragraph', 'reference', 'blockquote', 'list' ]
-                        });
-                        md.renderer.rules.math_inline = function(tokens, idx) {
-                            try { return katex.renderToString(tokens[idx].content, { throwOnError: false, strict: false, displayMode: false, output: 'html' }); }
-                            catch (err) { return md.utils.escapeHtml(tokens[idx].content); }
-                        };
-                        md.renderer.rules.math_block = function(tokens, idx) {
-                            try { return "<p>" + katex.renderToString(tokens[idx].content, { throwOnError: false, strict: false, displayMode: true, output: 'html' }) + "</p>"; }
-                            catch (err) { return "<p>" + md.utils.escapeHtml(tokens[idx].content) + "</p>"; }
-                        };
-                    });
+            const rootURI = this.rootURI;
+            function ensureFonts(doc) {
+                if (doc.katexFontsLoaded) return;
+                if (!win.loadKaTeXFonts) {
+                    Services.scriptloader.loadSubScript(rootURI + 'lib/katex-fonts.js', win);
                 }
+                win.loadKaTeXFonts(doc);
             }
 
             let styleCSS = `
@@ -588,15 +453,6 @@ var ZoteroMarkdownAnnotations = {
                     if (doc.head) doc.head.appendChild(style);
                     else if (doc.documentElement) doc.documentElement.appendChild(style);
                     
-                    // Inject KaTeX CSS
-                    if (!doc.getElementById('katex-css') && win.KATEX_CSS) {
-                        let kStyle = createHTML(doc, 'style');
-                        kStyle.id = 'katex-css';
-                        kStyle.textContent = win.KATEX_CSS;
-                        if (doc.head) doc.head.appendChild(kStyle);
-                        else if (doc.documentElement) doc.documentElement.appendChild(kStyle);
-                    }
-                    
                     doc._mdStyleInjected = true;
                 } catch(e) {
                     logToFile("injectStyle error: " + e.message);
@@ -644,6 +500,13 @@ var ZoteroMarkdownAnnotations = {
 
                     let rDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : node.nextElementSibling;
 
+                    if (!needsPreview(rawSource)) {
+                        revisions.delete(row);
+                        if (rDiv?.classList.contains('my-markdown-rendered-view')) rDiv.remove();
+                        node.style.display = '';
+                        delete node.dataset.mdRendered;
+                        return;
+                    }
                     if (node.dataset.mdRendered === 'true' && rDiv && rDiv.classList.contains('my-markdown-rendered-view')) {
                         if (rDiv.dataset.lastRawSource === rawSource) {
                             return; // Fast bail-out: 0 regex, 0 DOM manipulation!
@@ -658,7 +521,7 @@ var ZoteroMarkdownAnnotations = {
                             node.style.display = '';
                         } else {
                             try {
-                                renderInto(rDiv, rawText);
+                                renderInto(rDiv, rawText, row);
                                 node.style.display = 'none';
                                 rDiv.style.display = 'block';
                             } catch(err) {
@@ -682,7 +545,7 @@ var ZoteroMarkdownAnnotations = {
                     renderedDiv.className = 'my-markdown-rendered-view md-in-library-sidebar';
 
                     try {
-                        renderInto(renderedDiv, rawText);
+                        renderInto(renderedDiv, rawText, row);
                         node.style.display = 'none';
                         renderedDiv.style.display = 'block';
                     } catch(err) {
@@ -720,17 +583,59 @@ var ZoteroMarkdownAnnotations = {
                 return text.replace(/^\n/, '');
             }
 
-            const typst = setupTypst(md, win);
-            const markdown = previewCache(1024 * 1024);
-            function renderInto(element, text) {
-                let html = markdown.get(text);
-                if (html === undefined) {
-                    html = md.render(text);
-                    markdown.put(text, html);
-                }
-                if (html.includes('class="katex')) win.loadKaTeXFonts?.(element.ownerDocument);
-                setSafeHTML(element, html, element.ownerDocument, win);
-                if (html.includes('md-typst')) typst.render(element);
+            const parallel = win.navigator.hardwareConcurrency >= 6 ? 2 : 1;
+            const markdown = renderPool(win,
+                Array.from({ length: parallel }, () => workerSlot(win, 'markdown-worker.js')),
+                async (slot, text) => {
+                    const { html, error } = await slot.request(text);
+                    if (error) throw new Error(error);
+                    return html;
+                }, 1024 * 1024, wake);
+            const typst = renderPool(win, [workerSlot(win, 'typst/worker.js')],
+                (slot, text, alive) => compileTypst(slot, text, win, alive), 2 * 1024 * 1024, wake);
+
+            const revisions = new WeakMap();
+            function renderInto(element, text, owner, explicit = false) {
+                const revision = {};
+                revisions.set(owner, revision);
+                element.textContent = text;
+                if (!needsPreview(text)) return;
+                const priority = () => {
+                    if (!element.isConnected || revisions.get(owner) !== revision) return -1;
+                    if (pending.has(owner) || urgent.has(owner)) return Infinity;
+                    return priorityFor(owner, explicit);
+                };
+                markdown.submit(text, priority, (html, error) => {
+                    if (error) { element.title = error; return; }
+                    if (html.includes('class="katex')) ensureFonts(element.ownerDocument);
+                    setSafeHTML(element, html, element.ownerDocument, win);
+                    configurePopup(element);
+                    if (!html.includes('md-typst')) return;
+                    for (const node of element.querySelectorAll('.md-typst')) {
+                        const source = node.textContent;
+                        const code = node.localName === 'code' ? '$' + source + '$' : source;
+                        typst.submit(code, priority, (url, failure) => {
+                            if (failure) {
+                                node.title = 'Typst: ' + failure;
+                                node.classList.add('md-typst-error');
+                                return;
+                            }
+                            // The SVG stays inside an inert image in the preview.
+                            const img = createHTML(node.ownerDocument, 'img');
+                            img.alt = source;
+                            img.onerror = () => { node.title = 'Typst: SVG load failed'; };
+                            img.onload = () => {
+                                if (disposed || priority() < 0 || !node.isConnected) return;
+                                node.replaceChildren(img);
+                                const view = node.closest('.md-in-popup');
+                                if (view) fitFormulaPopup(view);
+                            };
+                            img.src = url;
+                        });
+                    }
+                });
+            }
+            function configurePopup(element) {
                 const view = element.parentElement;
                 if (view?.classList.contains('md-in-popup')) {
                     view._mdFitObserver?.disconnect();
@@ -770,18 +675,67 @@ var ZoteroMarkdownAnnotations = {
             const editorSelector = '.comment [contenteditable], [data-testid="annotation-comment"]';
             const rowSelector = 'annotation-row, [annotation-id]';
             const own = '.my-markdown-rendered-view, .md-toggle-btn';
-            const pending = new Set();
             const documents = new Map();
+            const visible = new WeakSet();
+            const popups = new WeakSet();
+            const urgent = new Set();
+            const pending = new Set();
+            let disposed = false;
+            let syncing = Boolean(Zotero.Sync.Runner.syncInProgress);
             let frameId = null;
+            function priorityFor(node, explicit = false) {
+                const doc = node.ownerDocument;
+                const state = documents.get(doc);
+                if (!state || !node.isConnected) return -1;
+                if (doc.hidden || (state.tab && win.Zotero_Tabs?.selectedID !== state.tab)) return Infinity;
+                if (popups.has(node) || explicit) return 0;
+                if (!visible.has(node) || syncing || state.scrolling) return Infinity;
+                return 1;
+            }
+            function wake() {
+                if (!disposed && frameId === null) frameId = win.requestAnimationFrame(flush);
+            }
             function enqueue(node) {
-                pending.add(node);
-                if (frameId === null) frameId = win.requestAnimationFrame(flush);
+                const state = documents.get(node.ownerDocument);
+                if (!state || !node.isConnected) return;
+                if (node.closest('.view-popup, .annotation-popup, [data-testid*="popup"]')) {
+                    popups.add(node);
+                    urgent.add(node);
+                } else {
+                    // Observe the stable wrapper, as the source is hidden during preview.
+                    const target = node.matches(rowSelector) ? node : node.closest('.comment') || node.parentElement;
+                    if (state.sources.get(target) !== node) {
+                        state.sources.set(target, node);
+                        state.intersection.observe(target);
+                    }
+                    if (!visible.has(node)) return;
+                    pending.add(node);
+                }
+                wake();
             }
             function flush() {
                 frameId = null;
-                processBatch(pending);
-                if (pending.size && frameId === null) frameId = win.requestAnimationFrame(flush);
+                const deadline = win.performance.now() + 3;
+                for (const rank of [0, 1]) {
+                    const queue = rank === 0 ? urgent : pending;
+                    if (!markdown.paint(rank, deadline) || !typst.paint(rank, deadline)) {
+                        wake();
+                        break;
+                    }
+                    if (processBatch(queue, deadline)) wake();
+                }
+                markdown.pump();
+                typst.pump();
             }
+            const listener = Zotero.Notifier.registerObserver({
+                notify(event, type) {
+                    if (type === 'sync') {
+                        if (event === 'start') syncing = true;
+                        if (event === 'finish') syncing = false;
+                    }
+                    wake();
+                }
+            }, ['sync', 'tab'], 'md-annotations');
             function discover(root) {
                 if (!root?.isConnected || root.closest(own)) return;
                 const main = root.ownerDocument === win.document;
@@ -811,6 +765,43 @@ var ZoteroMarkdownAnnotations = {
             function watch(doc) {
                 if (documents.has(doc) || !doc.documentElement) return;
                 const main = doc === win.document;
+                const frame = doc.defaultView;
+                const sources = new WeakMap();
+                const intersection = new frame.IntersectionObserver(entries => {
+                    for (const entry of entries) {
+                        const source = sources.get(entry.target);
+                        if (!source) continue;
+                        if (entry.isIntersecting && entry.target.isConnected) {
+                            visible.add(source);
+                            pending.add(source);
+                        } else {
+                            visible.delete(source);
+                            pending.delete(source);
+                            if (!entry.target.isConnected) {
+                                intersection.unobserve(entry.target);
+                                sources.delete(entry.target);
+                            }
+                        }
+                    }
+                    wake();
+                });
+                let idle;
+                function onScroll() {
+                    state.scrolling = true;
+                    win.clearTimeout(idle);
+                    idle = win.setTimeout(() => { state.scrolling = false; wake(); }, 120);
+                }
+                const tab = main ? null : Zotero.Reader._readers.find(
+                    reader => reader._iframe?.contentDocument === doc
+                )?.tabID;
+                function onBlur(event) {
+                    const editor = event.target;
+                    if (editor.matches?.(editorSelector) && !editor.dataset.mdRendered) enqueue(editor);
+                }
+                doc.addEventListener('focusout', onBlur);
+                const state = { sources, intersection, tab, scrolling: false };
+                doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
+                doc.addEventListener('visibilitychange', wake);
                 const observer = new win.MutationObserver(records => {
                     for (const record of records) {
                         const el = record.target.nodeType === 1 ? record.target : record.target.parentElement;
@@ -838,32 +829,43 @@ var ZoteroMarkdownAnnotations = {
                     }
                 });
                 const unload = () => {
+                    win.clearTimeout(idle);
+                    doc.removeEventListener('scroll', onScroll, true);
+                    doc.removeEventListener('visibilitychange', wake);
+                    doc.removeEventListener('focusout', onBlur);
+                    intersection.disconnect();
                     resize.disconnect();
                     observer.disconnect();
                     doc.defaultView?.removeEventListener('pagehide', unload);
                     documents.delete(doc);
+                    wake();
                 };
-                documents.set(doc, { unload, resize });
+                Object.assign(state, { unload, resize });
+                documents.set(doc, state);
                 doc.defaultView.addEventListener('pagehide', unload);
                 discover(doc.documentElement);
             }
-            function processBatch(roots) {
+            function processBatch(roots, deadline) {
                 // Yield between batches of sidebar cards instead of blocking scrolling.
-                const deadline = win.performance.now() + 6;
+
                 let count = 0;
                 for (const node of roots) {
-                    if (count && (count >= 12 || win.performance.now() >= deadline)) break;
+                    const rank = priorityFor(node);
+                    if (rank === Infinity) continue;
+                    if (rank < 0) { roots.delete(node); continue; }
+                    if (count >= 12 || win.performance.now() >= deadline) return true;
                     roots.delete(node);
                     count++;
-                    if (!node.isConnected) continue;
                     try {
                         const doc = node.ownerDocument;
+                        if (node.dataset.mdRendered !== 'true' && !node.matches(rowSelector) &&
+                            !needsPreview(node.textContent) && !node.querySelector('br')) continue;
                         injectStyle(doc);
                         if (doc === win.document && node.matches(rowSelector)) {
                             const comment = node.querySelector('.comment');
                             if (comment) renderSidebarRow(comment, node, doc);
                         } else {
-                            processEditor(node, Boolean(node.closest('.view-popup, .annotation-popup, [data-testid*="popup"]')));
+                            processEditor(node, popups.has(node));
                         }
                     } catch (e) {
                         logToFile('Preview update failed: ' + e.message);
@@ -936,13 +938,14 @@ var ZoteroMarkdownAnnotations = {
                             }
 
                             if (!currentText || currentText.trim() === '') {
+                                revisions.delete(node);
                                 renderedDiv.style.display = 'none';
                                 node.style.display = '';
                                 if (toggleBtn) toggleBtn.innerText = 'MD预览';
                             } else {
                                 try {
                                     let innerDiv = renderedDiv.firstElementChild || renderedDiv;
-                                    renderInto(innerDiv, currentText);
+                                    renderInto(innerDiv, currentText, node);
                                     node.style.display = 'none';
                                     renderedDiv.style.display = 'block';
                                     if (toggleBtn) toggleBtn.innerText = '源码编辑';
@@ -984,13 +987,13 @@ var ZoteroMarkdownAnnotations = {
                     node.parentNode.insertBefore(renderedDiv, node.nextSibling);
                 }
 
-                function updateRenderedView(rawText) {
+                function updateRenderedView(rawText, explicit = false) {
                     if (!rawText || rawText.trim() === '') {
                         renderedDiv.style.display = 'none';
                         node.style.display = '';
                     } else {
                         try {
-                            renderInto(innerDiv, rawText);
+                            renderInto(innerDiv, rawText, node, explicit);
                             node.style.display = 'none';
                             renderedDiv.style.display = 'block';
                         } catch(err) {
@@ -1146,7 +1149,7 @@ var ZoteroMarkdownAnnotations = {
                                 let h = node.style.height;
                                 let currentText = getNodeRawText(node);
                                 if (renderedDiv.dataset.lastRawText !== currentText) {
-                                    updateRenderedView(currentText);
+                                    updateRenderedView(currentText, true);
                                     renderedDiv.dataset.lastRawText = currentText;
                                 }
                                 node.style.display = 'none';
@@ -1167,7 +1170,12 @@ var ZoteroMarkdownAnnotations = {
             }
             win.addEventListener('DOMContentLoaded', onLoad, true);
             watch(win.document);
-            this.windows.set(win, { typst, dispose() {
+            this.windows.set(win, { dispose() {
+                disposed = true;
+                Zotero.Notifier.unregisterObserver(listener);
+                markdown.dispose();
+                typst.dispose();
+                urgent.clear();
                 win.removeEventListener('DOMContentLoaded', onLoad, true);
                 for (const { unload } of documents.values()) unload();
                 if (frameId !== null) win.cancelAnimationFrame(frameId);
@@ -1202,7 +1210,7 @@ function onMainWindowUnload({ window: win }) {
     if (!state) return;
     ZoteroMarkdownAnnotations.windows.delete(win);
     state.dispose();
-    state.typst.dispose();
+
     try {
         let docs = [win.document];
         let frames = win.document.querySelectorAll('iframe, browser');
