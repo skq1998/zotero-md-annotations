@@ -82,7 +82,6 @@ function fitFormulaPopup(view) {
     const popup = view._mdPopupContainer;
     if (!popup?.parentElement || !view.isConnected || !view.clientWidth) return;
     const pane = popup.parentElement;
-    view._mdPaneSize = pane.clientWidth + '/' + pane.clientHeight;
     const formulas = [...view.querySelectorAll('.katex-display > .katex, .md-typst img')];
     if (!formulas.length || view.style.width || view.style.height) {
         popup.classList.remove('md-auto-popup');
@@ -124,6 +123,33 @@ function fitFormulaPopup(view) {
     popup.style.setProperty('--md-offset', x + 'px ' + y + 'px');
 }
 
+// Bound cached output and source strings by total character count per window.
+function previewCache(limit) {
+    const values = new Map();
+    let used = 0;
+    return {
+        get(key) {
+            const value = values.get(key);
+            if (value !== undefined) {
+                values.delete(key);
+                values.set(key, value);
+            }
+            return value;
+        },
+        put(key, value) {
+            const size = key.length + value.length;
+            if (size > limit || values.has(key)) return;
+            while (used + size > limit || values.size >= 128) {
+                const oldest = values.keys().next().value;
+                used -= oldest.length + values.get(oldest).length;
+                values.delete(oldest);
+            }
+            values.set(key, value);
+            used += size;
+        }
+    };
+}
+
 // Keep Markdown synchronous. Replace only the original placeholder when compilation finishes.
 function setupTypst(md, win) {
     const rules = md.renderer.rules;
@@ -141,6 +167,7 @@ function setupTypst(md, win) {
 
     let worker, timer;
     const jobs = [];
+    const images = previewCache(2 * 1024 * 1024);
     function stop() {
         win.clearTimeout(timer);
         if (worker) {
@@ -149,13 +176,13 @@ function setupTypst(md, win) {
         }
         worker = null;
     }
-    function finish({ svg, error }) {
+    function finish({ svg, error, cached }) {
         win.clearTimeout(timer);
         const job = jobs.shift();
         if (!job) return;
         const { node, source } = job;
         if (node.isConnected) {
-            if (svg) {
+            if (svg || cached) {
                 // Load as an inert image. Never insert SVG markup in the privileged document.
                 const image = node.ownerDocument.createElementNS('http://www.w3.org/1999/xhtml', 'img');
                 image.alt = source;
@@ -165,7 +192,9 @@ function setupTypst(md, win) {
                     if (view) fitFormulaPopup(view);
                 };
                 image.onerror = () => { node.title = 'Typst: SVG load failed'; };
-                image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+                const url = cached || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+                if (!cached) images.put(source, url);
+                image.src = url;
             } else {
                 node.title = 'Typst: ' + error;
                 node.classList.add('md-typst-error');
@@ -220,6 +249,11 @@ function setupTypst(md, win) {
             return;
         }
         try {
+            const cached = images.get(jobs[0].source);
+            if (cached) {
+                win.queueMicrotask(() => finish({ cached }));
+                return;
+            }
             if (!worker) {
                 worker = new win.Worker('resource://' + typstHost + '/worker.js');
                 worker.onmessage = receive;
@@ -458,6 +492,7 @@ var ZoteroMarkdownAnnotations = {
                 }
                 annotation-row .my-markdown-rendered-view p, .annotation-row .my-markdown-rendered-view p, .my-markdown-rendered-view.md-in-library-sidebar p { margin: 0.3em 0 !important; }
                 annotation-row .my-markdown-rendered-view ol, annotation-row .my-markdown-rendered-view ul, .annotation-row .my-markdown-rendered-view ol, .annotation-row .my-markdown-rendered-view ul, .my-markdown-rendered-view.md-in-library-sidebar ol, .my-markdown-rendered-view.md-in-library-sidebar ul { margin: 0.3em 0 !important; padding-left: 14px !important; }
+                .comment .editor:has(> .md-toggle-btn) { position: relative; }
                 .comment .editor:has(> .md-toggle-btn) > .editor-toolbar { display: none !important; }
                 .md-in-popup .katex-display > .katex { width: max-content; margin-inline: auto; }
                 .md-auto-popup { width: var(--md-width) !important; max-width: none !important; min-width: 0 !important; translate: var(--md-offset); }
@@ -562,10 +597,6 @@ var ZoteroMarkdownAnnotations = {
                         else if (doc.documentElement) doc.documentElement.appendChild(kStyle);
                     }
                     
-                    // Load KaTeX Fonts into memory
-                    if (win.loadKaTeXFonts) {
-                        win.loadKaTeXFonts(doc);
-                    }
                     doc._mdStyleInjected = true;
                 } catch(e) {
                     logToFile("injectStyle error: " + e.message);
@@ -674,6 +705,7 @@ var ZoteroMarkdownAnnotations = {
             function getNodeRawText(node) {
                 if (!node) return '';
                 if (node.value !== undefined) return node.value;
+                if (!node.childElementCount) return node.textContent || '';
                 if (node.style.display !== 'none') {
                     return node.innerText || node.textContent || '';
                 }
@@ -689,453 +721,458 @@ var ZoteroMarkdownAnnotations = {
             }
 
             const typst = setupTypst(md, win);
+            const markdown = previewCache(1024 * 1024);
             function renderInto(element, text) {
-                setSafeHTML(element, md.render(text), element.ownerDocument, win);
-                typst.render(element);
+                let html = markdown.get(text);
+                if (html === undefined) {
+                    html = md.render(text);
+                    markdown.put(text, html);
+                }
+                if (html.includes('class="katex')) win.loadKaTeXFonts?.(element.ownerDocument);
+                setSafeHTML(element, html, element.ownerDocument, win);
+                if (html.includes('md-typst')) typst.render(element);
                 const view = element.parentElement;
                 if (view?.classList.contains('md-in-popup')) {
                     view._mdFitObserver?.disconnect();
+                    view._mdAnchorObserver?.disconnect();
+                    if (!view.querySelector('.katex-display, .md-typst')) {
+                        view._mdPopupContainer?.classList.remove('md-auto-popup');
+                        return;
+                    }
                     const frame = view.ownerDocument.defaultView;
-                    const observer = new frame.ResizeObserver(() => fitFormulaPopup(view));
+                    const observer = new frame.ResizeObserver(() => {
+                        if (view.isConnected) fitFormulaPopup(view);
+                        else observer.disconnect();
+                    });
                     view._mdFitObserver = observer;
                     observer.observe(view);
+                    const popup = view._mdPopupContainer;
+                    if (popup) {
+                        let anchor = popup.style.transform;
+                        const moved = new frame.MutationObserver(() => {
+                            if (anchor !== popup.style.transform) {
+                                anchor = popup.style.transform;
+                                fitFormulaPopup(view);
+                            }
+                        });
+                        moved.observe(popup, { attributeFilter: ['style'] });
+                        view._mdAnchorObserver = moved;
+                    }
+                    const pane = popup?.parentElement;
+                    if (pane) documents.get(view.ownerDocument)?.resize.observe(pane);
                     for (const part of view.querySelectorAll('.katex-display > .katex, .md-typst')) {
                         observer.observe(part);
                     }
-                    frame.requestAnimationFrame(() => fitFormulaPopup(view));
                 }
             }
 
-            let timerId = win.setInterval(() => {
-                if (!md) return;
+            // Observe reader chrome, never the nested PDF page/text-layer documents.
+            const editorSelector = '.comment [contenteditable], [data-testid="annotation-comment"]';
+            const rowSelector = 'annotation-row, [annotation-id]';
+            const own = '.my-markdown-rendered-view, .md-toggle-btn';
+            const pending = new Set();
+            const documents = new Map();
+            let frameId = null;
+            function enqueue(node) {
+                pending.add(node);
+                if (frameId === null) frameId = win.requestAnimationFrame(flush);
+            }
+            function flush() {
+                frameId = null;
+                processBatch(pending);
+                if (pending.size && frameId === null) frameId = win.requestAnimationFrame(flush);
+            }
+            function discover(root) {
+                if (!root?.isConnected || root.closest(own)) return;
+                const main = root.ownerDocument === win.document;
+                const selector = main ? editorSelector + ', ' + rowSelector + ', iframe, browser' : editorSelector;
+                const visit = element => {
+                    if (element.closest(own)) return;
+                    if (main && element.matches('iframe, browser')) {
+                        attachReader(element);
+                    } else if (main && element.matches(rowSelector)) {
+                        if (element.querySelector('.comment')) enqueue(element);
+                    } else if (!element.closest('annotation-row')) {
+                        enqueue(element);
+                    }
+                };
+                if (root.matches(selector)) visit(root);
+                if (root.childElementCount) root.querySelectorAll(selector).forEach(visit);
+            }
+            function attachReader(frame) {
                 try {
-                    let mainDoc = win.document;
-                    injectStyle(mainDoc);
-                    
-                    // 1. Right sidebar in main library view (annotation-row in mainDoc)
+                    const doc = frame.contentDocument;
+                    if (doc && (doc.URL.includes('/reader/reader.html') || doc.querySelector('.primary-view'))) watch(doc);
+                } catch (e) { logToFile(e.message); }
+            }
+            function onLoad(event) {
+                if (event.target?.URL?.startsWith('resource://zotero/reader/reader.html')) watch(event.target);
+            }
+            function watch(doc) {
+                if (documents.has(doc) || !doc.documentElement) return;
+                const main = doc === win.document;
+                const observer = new win.MutationObserver(records => {
+                    for (const record of records) {
+                        const el = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+                        if (!el?.isConnected || el.closest(own)) continue;
+                        const row = main && el.closest(rowSelector);
+                        const editor = row || el.closest(editorSelector);
+                        if (editor) {
+                            if (editor !== doc.activeElement || record.attributeName === 'id') enqueue(editor);
+                            continue;
+                        }
+                        if (record.type === 'childList') {
+                            for (const added of record.addedNodes) {
+                                if (added.nodeType === 1) discover(added);
+                            }
+                        }
+                    }
+                });
+                observer.observe(doc.documentElement, {
+                    subtree: true, childList: true, characterData: true,
+                    attributeFilter: ['annotation-id', 'id', 'contenteditable']
+                });
+                const resize = new doc.defaultView.ResizeObserver(entries => {
+                    for (const { target } of entries) {
+                        target.querySelectorAll('.my-markdown-rendered-view.md-in-popup').forEach(fitFormulaPopup);
+                    }
+                });
+                const unload = () => {
+                    resize.disconnect();
+                    observer.disconnect();
+                    doc.defaultView?.removeEventListener('pagehide', unload);
+                    documents.delete(doc);
+                };
+                documents.set(doc, { unload, resize });
+                doc.defaultView.addEventListener('pagehide', unload);
+                discover(doc.documentElement);
+            }
+            function processBatch(roots) {
+                // Yield between batches of sidebar cards instead of blocking scrolling.
+                const deadline = win.performance.now() + 6;
+                let count = 0;
+                for (const node of roots) {
+                    if (count && (count >= 12 || win.performance.now() >= deadline)) break;
+                    roots.delete(node);
+                    count++;
+                    if (!node.isConnected) continue;
                     try {
-                        let rows = mainDoc.querySelectorAll('annotation-row, [annotation-id]');
-                        for (let i = 0; i < rows.length; i++) {
-                            let r = rows[i];
-                            let c = r.querySelector ? r.querySelector('.comment') : null;
-                            if (c && !c.classList.contains('my-markdown-rendered-view')) {
-                                renderSidebarRow(c, r, mainDoc);
-                            }
+                        const doc = node.ownerDocument;
+                        injectStyle(doc);
+                        if (doc === win.document && node.matches(rowSelector)) {
+                            const comment = node.querySelector('.comment');
+                            if (comment) renderSidebarRow(comment, node, doc);
+                        } else {
+                            processEditor(node, Boolean(node.closest('.view-popup, .annotation-popup, [data-testid*="popup"]')));
                         }
-                    } catch(e) {}
-
-                    // 2. Editable comments in PDF reader (both left sidebar and popup)
-                    let targets = [];
-                    function scan(root, docName) {
-                        if (!root || !root.querySelectorAll) return;
-                        let found = root.querySelectorAll('[contenteditable="true"], [contenteditable=""], [data-testid="annotation-comment"], .comment .content[role="textbox"][contenteditable="false"]');
-                        for (let i = 0; i < found.length; i++) {
-                            let node = found[i];
-                            if (node.closest('.my-markdown-rendered-view')) continue;
-                            if (node.closest && node.closest('annotation-row')) continue;
-                            
-                            let inPopup = false;
-                            let isComment = node.matches('[data-testid="annotation-comment"]');
-                            let pScan = node.parentElement;
-                            while (pScan) {
-                                let testid = (pScan.dataset && pScan.dataset.testid) ? pScan.dataset.testid.toLowerCase() : '';
-                                let cname = (pScan.className || '').toString().toLowerCase();
-                                if (testid.includes('popup') || cname.includes('popup') || cname.includes('view-popup')) inPopup = true;
-                                if (testid.includes('comment') || cname.includes('comment')) isComment = true;
-                                pScan = pScan.parentElement;
-                            }
-                            
-                            if (!isComment) continue;
-                            targets.push({ node, docName, inPopup });
-                        }
+                    } catch (e) {
+                        logToFile('Preview update failed: ' + e.message);
                     }
+                }
+            }
+            function processEditor(node, inPopup) {
+                let doc = node.ownerDocument || win.document;
+                let viewWin = doc.defaultView || win;
 
-                    scan(mainDoc.documentElement, "mainDoc");
-                    let frames = mainDoc.querySelectorAll('iframe, browser');
-                    for (let frame of frames) {
-                        if (frame.contentDocument) {
-                            injectStyle(frame.contentDocument);
-                            scan(frame.contentDocument.documentElement, "frame");
+                if (node.dataset.mdRendered === 'true') {
+                    let renderedDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : null;
+                    let toggleBtn = node.parentNode ? node.parentNode.querySelector(':scope > .md-toggle-btn') : null;
+
+                    if (renderedDiv) {
+                        let currentAnnoId = node.id || '';
+                        let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
+                        let rawHTML = node.innerHTML || '';
+
+                        // Fast O(1) bail-out: if annotation ID and innerHTML haven't changed, skip all DOM parsing!
+                        if (!idChanged && renderedDiv.dataset.lastNodeHTML === rawHTML) {
+                            return;
                         }
-                    }
 
-                    targets.forEach(({node, docName, inPopup}) => {
-                        try {
-                            let doc = node.ownerDocument || win.document;
-                            let viewWin = doc.defaultView || win;
+                        let currentText = getNodeRawText(node);
+                        let textChanged = (renderedDiv.dataset.lastRawText !== currentText);
 
-                            if (node.dataset.mdRendered === 'true') {
-                                let renderedDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : null;
-                                let toggleBtn = node.parentNode ? node.parentNode.querySelector(':scope > .md-toggle-btn') : null;
-
-                                if (renderedDiv) {
-                                    if (inPopup && renderedDiv._mdPaneSize) {
-                                        const pane = renderedDiv._mdPopupContainer?.parentElement;
-                                        if (pane && renderedDiv._mdPaneSize !== pane.clientWidth + '/' + pane.clientHeight) {
-                                            fitFormulaPopup(renderedDiv);
-                                        }
-                                    }
-                                    let currentAnnoId = node.id || '';
-                                    let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
-                                    let rawHTML = node.innerHTML || '';
-
-                                    // Fast O(1) bail-out: if annotation ID and innerHTML haven't changed, skip all DOM parsing!
-                                    if (!idChanged && renderedDiv.dataset.lastNodeHTML === rawHTML) {
-                                        return;
-                                    }
-
-                                    let currentText = getNodeRawText(node);
-                                    let textChanged = (renderedDiv.dataset.lastRawText !== currentText);
-
-                                    if (idChanged || textChanged) {
-                                        // If user is actively typing in edit mode on the same annotation, do not interrupt
-                                        if (!idChanged && doc.activeElement === node && renderedDiv.style.display === 'none') {
-                                            return;
-                                        }
-
-                                        renderedDiv.dataset.annotationId = currentAnnoId;
-                                        renderedDiv.dataset.lastRawText = currentText;
-                                        renderedDiv.dataset.lastNodeHTML = rawHTML;
-
-                                        if (idChanged) {
-                                            renderedDiv.style.width = '';
-                                            renderedDiv.style.height = '';
-                                            renderedDiv.style.maxHeight = '';
-                                            node.style.width = '';
-                                            node.style.height = '';
-                                            node.style.maxHeight = '';
-                                            if (inPopup) {
-                                                let popupContainer = node._mdPopupContainer;
-                                                if (!popupContainer && node.parentElement) {
-                                                    let pr = node.parentElement;
-                                                    for (let i = 0; i < 6; i++) {
-                                                        if (pr && pr.style) {
-                                                            let compStyle = viewWin.getComputedStyle(pr);
-                                                            if ((compStyle && compStyle.position === 'absolute') || (pr.dataset && pr.dataset.testid === 'annotation-popup')) {
-                                                                popupContainer = pr;
-                                                                break;
-                                                            }
-                                                        }
-                                                        pr = pr.parentElement;
-                                                    }
-                                                    if (!popupContainer && node.parentElement.closest) {
-                                                        popupContainer = node.parentElement.closest('.view-popup, .annotation-popup');
-                                                    }
-                                                }
-                                                if (popupContainer) {
-                                                    popupContainer.style.width = '';
-                                                    popupContainer.style.minWidth = '';
-                                                    popupContainer.style.maxWidth = '';
-                                                    popupContainer.style.maxHeight = '';
-                                                }
-                                            }
-                                        }
-
-                                        if (!currentText || currentText.trim() === '') {
-                                            renderedDiv.style.display = 'none';
-                                            node.style.display = '';
-                                            if (toggleBtn) toggleBtn.innerText = 'MD预览';
-                                        } else {
-                                            try {
-                                                let innerDiv = renderedDiv.firstElementChild || renderedDiv;
-                                                renderInto(innerDiv, currentText);
-                                                node.style.display = 'none';
-                                                renderedDiv.style.display = 'block';
-                                                if (toggleBtn) toggleBtn.innerText = '源码编辑';
-                                            } catch(e) {}
-                                        }
-                                    } else {
-                                        renderedDiv.dataset.lastNodeHTML = rawHTML;
-                                    }
-                                }
+                        if (idChanged || textChanged) {
+                            // If user is actively typing in edit mode on the same annotation, do not interrupt
+                            if (!idChanged && doc.activeElement === node && renderedDiv.style.display === 'none') {
                                 return;
                             }
-                            node.dataset.mdRendered = 'true';
 
-                            let isEditable = node.hasAttribute('contenteditable');
+                            renderedDiv.dataset.annotationId = currentAnnoId;
+                            renderedDiv.dataset.lastRawText = currentText;
+                            renderedDiv.dataset.lastNodeHTML = rawHTML;
 
-                            let renderedDiv = doc.createElement('div');
-                            renderedDiv.className = (node.className ? node.className + ' ' : '') + 'my-markdown-rendered-view';
-                            renderedDiv.setAttribute('contenteditable', 'true');
-                            renderedDiv.dataset.annotationId = node.id || '';
-                            renderedDiv.dataset.lastNodeHTML = node.innerHTML || '';
+                            if (idChanged) {
+                                renderedDiv.style.width = '';
+                                renderedDiv.style.height = '';
+                                renderedDiv.style.maxHeight = '';
+                                node.style.width = '';
+                                node.style.height = '';
+                                node.style.maxHeight = '';
+                                if (inPopup) {
+                                    let popupContainer = node._mdPopupContainer;
+                                    if (!popupContainer && node.parentElement) {
+                                        let pr = node.parentElement;
+                                        for (let i = 0; i < 6; i++) {
+                                            if (pr && pr.style) {
+                                                let compStyle = viewWin.getComputedStyle(pr);
+                                                if ((compStyle && compStyle.position === 'absolute') || (pr.dataset && pr.dataset.testid === 'annotation-popup')) {
+                                                    popupContainer = pr;
+                                                    break;
+                                                }
+                                            }
+                                            pr = pr.parentElement;
+                                        }
+                                        if (!popupContainer && node.parentElement.closest) {
+                                            popupContainer = node.parentElement.closest('.view-popup, .annotation-popup');
+                                        }
+                                    }
+                                    if (popupContainer) {
+                                        popupContainer.style.width = '';
+                                        popupContainer.style.minWidth = '';
+                                        popupContainer.style.maxWidth = '';
+                                        popupContainer.style.maxHeight = '';
+                                    }
+                                }
+                            }
 
-                            let innerDiv = doc.createElement('div');
-                            innerDiv.setAttribute('contenteditable', 'false');
-                            innerDiv.style.width = '100%';
-                            innerDiv.style.height = '100%';
-                            innerDiv.style.outline = 'none';
-                            renderedDiv.appendChild(innerDiv);
+                            if (!currentText || currentText.trim() === '') {
+                                renderedDiv.style.display = 'none';
+                                node.style.display = '';
+                                if (toggleBtn) toggleBtn.innerText = 'MD预览';
+                            } else {
+                                try {
+                                    let innerDiv = renderedDiv.firstElementChild || renderedDiv;
+                                    renderInto(innerDiv, currentText);
+                                    node.style.display = 'none';
+                                    renderedDiv.style.display = 'block';
+                                    if (toggleBtn) toggleBtn.innerText = '源码编辑';
+                                } catch(e) {}
+                            }
+                        } else {
+                            renderedDiv.dataset.lastNodeHTML = rawHTML;
+                        }
+                    }
+                    return;
+                }
+                node.dataset.mdRendered = 'true';
 
-                            // Prevent typing but allow copy/paste/selection
-                            renderedDiv.addEventListener('keydown', e => {
-                                if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key !== 'Escape') {
-                                    e.preventDefault();
+                let isEditable = node.hasAttribute('contenteditable');
+
+                let renderedDiv = doc.createElement('div');
+                renderedDiv.className = (node.className ? node.className + ' ' : '') + 'my-markdown-rendered-view';
+                renderedDiv.setAttribute('contenteditable', 'true');
+                renderedDiv.dataset.annotationId = node.id || '';
+                renderedDiv.dataset.lastNodeHTML = node.innerHTML || '';
+
+                let innerDiv = doc.createElement('div');
+                innerDiv.setAttribute('contenteditable', 'false');
+                innerDiv.style.width = '100%';
+                innerDiv.style.height = '100%';
+                innerDiv.style.outline = 'none';
+                renderedDiv.appendChild(innerDiv);
+
+                // Prevent typing but allow copy/paste/selection
+                renderedDiv.addEventListener('keydown', e => {
+                    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key !== 'Escape') {
+                        e.preventDefault();
+                    }
+                });
+                renderedDiv.addEventListener('paste', e => e.preventDefault());
+                renderedDiv.addEventListener('cut', e => e.preventDefault());
+
+                if (node.parentNode) {
+                    node.parentNode.insertBefore(renderedDiv, node.nextSibling);
+                }
+
+                function updateRenderedView(rawText) {
+                    if (!rawText || rawText.trim() === '') {
+                        renderedDiv.style.display = 'none';
+                        node.style.display = '';
+                    } else {
+                        try {
+                            renderInto(innerDiv, rawText);
+                            node.style.display = 'none';
+                            renderedDiv.style.display = 'block';
+                        } catch(err) {
+                            logToFile("updateRenderedView error: " + err.message);
+                            innerDiv.textContent = rawText;
+                            node.style.display = 'none';
+                            renderedDiv.style.display = 'block';
+                        }
+                    }
+                }
+
+                if (inPopup) {
+                    renderedDiv.classList.add('md-in-popup');
+                    node.classList.add('md-in-popup');
+
+                    try {
+                        let p = null;
+                        let parent = node.parentElement;
+                        for (let i = 0; i < 6; i++) {
+                            if (parent && parent.style) {
+                                let compStyle = viewWin.getComputedStyle(parent);
+                                if ((compStyle && compStyle.position === 'absolute') || (parent.dataset && parent.dataset.testid === 'annotation-popup')) {
+                                    p = parent;
+                                    break;
+                                }
+                            }
+                            parent = parent.parentElement;
+                        }
+                        if (!p && node.parentElement && node.parentElement.closest) {
+                            p = node.parentElement.closest('.view-popup, .annotation-popup');
+                        }
+                        node._mdPopupContainer = p;
+                        renderedDiv._mdPopupContainer = p;
+
+                        function unlockResize(elem, otherElem) {
+                            elem.addEventListener('mousedown', (e) => {
+                                let rect = elem.getBoundingClientRect();
+                                if (e.clientX > rect.right - 25 && e.clientY > rect.bottom - 25) {
+                                    let currentW = elem.offsetWidth;
+                                    let currentH = elem.offsetHeight;
+                                    p?.classList.remove('md-auto-popup');
+                                    if (!elem.style.width && currentW) {
+                                        elem.style.width = currentW + 'px';
+                                        otherElem.style.width = currentW + 'px';
+                                    }
+                                    if (!elem.style.height && currentH) {
+                                        elem.style.height = currentH + 'px';
+                                        otherElem.style.height = currentH + 'px';
+                                    }
+                                    node.style.maxHeight = 'none';
+                                    renderedDiv.style.maxHeight = 'none';
+                                    if (p) {
+                                        p.style.width = 'fit-content';
+                                        p.style.maxWidth = 'none';
+                                        p.style.maxHeight = 'none';
+                                    }
                                 }
                             });
-                            renderedDiv.addEventListener('paste', e => e.preventDefault());
-                            renderedDiv.addEventListener('cut', e => e.preventDefault());
-
-                            if (node.parentNode) {
-                                node.parentNode.insertBefore(renderedDiv, node.nextSibling);
-                            }
-
-                            function updateRenderedView(rawText) {
-                                if (!rawText || rawText.trim() === '') {
-                                    renderedDiv.style.display = 'none';
-                                    node.style.display = '';
-                                } else {
-                                    try {
-                                        renderInto(innerDiv, rawText);
-                                        node.style.display = 'none';
-                                        renderedDiv.style.display = 'block';
-                                    } catch(err) {
-                                        logToFile("updateRenderedView error: " + err.message);
-                                        innerDiv.textContent = rawText;
-                                        node.style.display = 'none';
-                                        renderedDiv.style.display = 'block';
-                                    }
-                                }
-                            }
-
-                            if (inPopup) {
-                                renderedDiv.classList.add('md-in-popup');
-                                node.classList.add('md-in-popup');
-
-                                try {
-                                    let p = null;
-                                    let parent = node.parentElement;
-                                    for (let i = 0; i < 6; i++) {
-                                        if (parent && parent.style) {
-                                            let compStyle = viewWin.getComputedStyle(parent);
-                                            if ((compStyle && compStyle.position === 'absolute') || (parent.dataset && parent.dataset.testid === 'annotation-popup')) {
-                                                p = parent;
-                                                break;
-                                            }
-                                        }
-                                        parent = parent.parentElement;
-                                    }
-                                    if (!p && node.parentElement && node.parentElement.closest) {
-                                        p = node.parentElement.closest('.view-popup, .annotation-popup');
-                                    }
-                                    node._mdPopupContainer = p;
-                                    renderedDiv._mdPopupContainer = p;
-
-                                    function unlockResize(elem, otherElem) {
-                                        elem.addEventListener('mousedown', (e) => {
-                                            let rect = elem.getBoundingClientRect();
-                                            if (e.clientX > rect.right - 25 && e.clientY > rect.bottom - 25) {
-                                                let currentW = elem.offsetWidth;
-                                                let currentH = elem.offsetHeight;
-                                                p?.classList.remove('md-auto-popup');
-                                                if (!elem.style.width && currentW) {
-                                                    elem.style.width = currentW + 'px';
-                                                    otherElem.style.width = currentW + 'px';
-                                                }
-                                                if (!elem.style.height && currentH) {
-                                                    elem.style.height = currentH + 'px';
-                                                    otherElem.style.height = currentH + 'px';
-                                                }
-                                                node.style.maxHeight = 'none';
-                                                renderedDiv.style.maxHeight = 'none';
-                                                if (p) {
-                                                    p.style.width = 'fit-content';
-                                                    p.style.maxWidth = 'none';
-                                                    p.style.maxHeight = 'none';
-                                                }
-                                            }
-                                        });
-                                    }
-                                    unlockResize(node, renderedDiv);
-                                    unlockResize(renderedDiv, node);
-
-                                    if (viewWin.ResizeObserver) {
-                                        if (node._mdResizeObserver) {
-                                            try { node._mdResizeObserver.disconnect(); } catch(err) {}
-                                        }
-                                        let ro = new viewWin.ResizeObserver(() => {
-                                            let isRendered = renderedDiv.style.display !== 'none';
-                                            let active = isRendered ? renderedDiv : node;
-                                            let inactive = isRendered ? node : renderedDiv;
-
-                                            if (active.style.width && inactive.style.width !== active.style.width) {
-                                                inactive.style.width = active.style.width;
-                                            }
-                                            if (active.style.height && inactive.style.height !== active.style.height) {
-                                                inactive.style.height = active.style.height;
-                                            }
-                                            if (active.style.width || active.style.height) {
-                                                active.style.maxHeight = 'none';
-                                                inactive.style.maxHeight = 'none';
-                                                if (p) {
-                                                    p.style.width = 'fit-content';
-                                                    p.style.maxWidth = 'none';
-                                                    p.style.maxHeight = 'none';
-                                                }
-                                            }
-                                        });
-                                        ro.observe(renderedDiv);
-                                        ro.observe(node);
-                                        node._mdResizeObserver = ro;
-                                        renderedDiv._mdResizeObserver = ro;
-                                    }
-
-                                    // Instant microtask-level redraw observer for popup annotation switching
-                                    if (viewWin.MutationObserver) {
-                                        if (node._mdMutationObserver) {
-                                            try { node._mdMutationObserver.disconnect(); } catch(err) {}
-                                        }
-                                        let mo = new viewWin.MutationObserver(() => {
-                                            let currentAnnoId = node.id || '';
-                                            let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
-                                            let rawHTML = node.innerHTML || '';
-                                            if (idChanged || renderedDiv.dataset.lastNodeHTML !== rawHTML) {
-                                                if (!idChanged && doc.activeElement === node && renderedDiv.style.display === 'none') {
-                                                    return; // user actively typing in raw edit mode
-                                                }
-                                                let currentText = getNodeRawText(node);
-                                                let textChanged = (renderedDiv.dataset.lastRawText !== currentText);
-                                                if (!idChanged && !textChanged && renderedDiv.dataset.lastNodeHTML === rawHTML) {
-                                                    return;
-                                                }
-
-                                                renderedDiv.dataset.annotationId = currentAnnoId;
-                                                renderedDiv.dataset.lastRawText = currentText;
-                                                renderedDiv.dataset.lastNodeHTML = rawHTML;
-
-                                                if (idChanged) {
-                                                    renderedDiv.style.width = '';
-                                                    renderedDiv.style.height = '';
-                                                    renderedDiv.style.maxHeight = '';
-                                                    node.style.width = '';
-                                                    node.style.height = '';
-                                                    node.style.maxHeight = '';
-                                                    let popupContainer = node._mdPopupContainer || p;
-                                                    if (popupContainer) {
-                                                        popupContainer.style.width = '';
-                                                        popupContainer.style.minWidth = '';
-                                                        popupContainer.style.maxWidth = '';
-                                                        popupContainer.style.maxHeight = '';
-                                                    }
-                                                }
-
-                                                let btn = node.parentNode ? node.parentNode.querySelector(':scope > .md-toggle-btn') : null;
-                                                if (!currentText || currentText.trim() === '') {
-                                                    renderedDiv.style.display = 'none';
-                                                    node.style.display = '';
-                                                    if (btn) btn.innerText = 'MD预览';
-                                                } else {
-                                                    try {
-                                                        renderInto(innerDiv, currentText);
-                                                        node.style.display = 'none';
-                                                        renderedDiv.style.display = 'block';
-                                                        if (btn) btn.innerText = '源码编辑';
-                                                    } catch(e) {}
-                                                }
-                                            }
-                                        });
-                                        mo.observe(node, {
-                                            attributes: true,
-                                            attributeFilter: ['id'],
-                                            childList: true,
-                                            characterData: true,
-                                            subtree: true
-                                        });
-                                        node._mdMutationObserver = mo;
-                                        renderedDiv._mdMutationObserver = mo;
-                                    }
-                                } catch(e) {}
-                            } else {
-                                renderedDiv.classList.add('md-in-sidebar');
-                                node.classList.add('md-in-sidebar');
-                            }
-
-                            if (isEditable) {
-                                try {
-                                    let toggleBtn = doc.createElement('button');
-                                    toggleBtn.className = 'md-toggle-btn';
-                                    toggleBtn.innerText = 'MD预览';
-
-                                    if (node.parentNode) {
-                                        if (viewWin.getComputedStyle(node.parentNode).position === 'static') {
-                                            node.parentNode.style.position = 'relative';
-                                        }
-                                        node.parentNode.appendChild(toggleBtn);
-                                    }
-
-                                    let isEditing = true;
-                                    let initialText = getNodeRawText(node);
-                                    if (initialText && initialText.trim() !== '') {
-                                        updateRenderedView(initialText);
-                                        renderedDiv.dataset.lastRawText = initialText;
-                                        isEditing = false;
-                                        node.style.display = 'none';
-                                        renderedDiv.style.display = 'block';
-                                        toggleBtn.innerText = '源码编辑';
-                                    } else {
-                                        isEditing = true;
-                                        renderedDiv.style.display = 'none';
-                                        node.style.display = '';
-                                        toggleBtn.innerText = 'MD预览';
-                                    }
-
-                                    innerDiv.addEventListener('dblclick', (e) => {
-                                        e.stopPropagation();
-                                        if (renderedDiv.style.display !== 'none') {
-                                            toggleBtn.click();
-                                        }
-                                    });
-
-                                    toggleBtn.addEventListener('click', (e) => {
-                                        e.stopPropagation();
-                                        e.preventDefault();
-                                        let isPreview = (renderedDiv.style.display !== 'none');
-
-                                        if (isPreview) {
-                                            let w = renderedDiv.style.width;
-                                            let h = renderedDiv.style.height;
-                                            renderedDiv.style.display = 'none';
-                                            node.style.display = '';
-                                            if (node.getAttribute('contenteditable') === 'false') {
-                                                toggleBtn.innerText = 'MD预览';
-                                                return;
-                                            }
-                                            if (w) node.style.width = w;
-                                            if (h) node.style.height = h;
-                                            toggleBtn.innerText = 'MD预览';
-                                            node.focus();
-                                        } else {
-                                            let w = node.style.width;
-                                            let h = node.style.height;
-                                            let currentText = getNodeRawText(node);
-                                            if (renderedDiv.dataset.lastRawText !== currentText) {
-                                                updateRenderedView(currentText);
-                                                renderedDiv.dataset.lastRawText = currentText;
-                                            }
-                                            node.style.display = 'none';
-                                            renderedDiv.style.display = 'block';
-                                            if (w) renderedDiv.style.width = w;
-                                            if (h) renderedDiv.style.height = h;
-                                            toggleBtn.innerText = '源码编辑';
-                                        }
-                                    });
-                                } catch(err) {}
-                            } else {
-                                let rawText = getNodeRawText(node);
-                                if (renderedDiv.dataset.lastRawText !== rawText) {
-                                    updateRenderedView(rawText);
-                                    renderedDiv.dataset.lastRawText = rawText;
-                                }
-                            }
-                        } catch(itemErr) {
-                            logToFile("targets.forEach error: " + itemErr.message);
                         }
-                    });
-                } catch(e) {
-                    logToFile("scan timer error: " + e.message);
+                        unlockResize(node, renderedDiv);
+                        unlockResize(renderedDiv, node);
+
+                        if (viewWin.ResizeObserver) {
+                            if (node._mdResizeObserver) {
+                                try { node._mdResizeObserver.disconnect(); } catch(err) {}
+                            }
+                            let ro = new viewWin.ResizeObserver(() => {
+                                let isRendered = renderedDiv.style.display !== 'none';
+                                let active = isRendered ? renderedDiv : node;
+                                let inactive = isRendered ? node : renderedDiv;
+
+                                if (active.style.width && inactive.style.width !== active.style.width) {
+                                    inactive.style.width = active.style.width;
+                                }
+                                if (active.style.height && inactive.style.height !== active.style.height) {
+                                    inactive.style.height = active.style.height;
+                                }
+                                if (active.style.width || active.style.height) {
+                                    active.style.maxHeight = 'none';
+                                    inactive.style.maxHeight = 'none';
+                                    if (p) {
+                                        p.style.width = 'fit-content';
+                                        p.style.maxWidth = 'none';
+                                        p.style.maxHeight = 'none';
+                                    }
+                                }
+                            });
+                            ro.observe(renderedDiv);
+                            ro.observe(node);
+                            node._mdResizeObserver = ro;
+                            renderedDiv._mdResizeObserver = ro;
+                        }
+
+                    } catch(e) {}
+                } else {
+                    renderedDiv.classList.add('md-in-sidebar');
+                    node.classList.add('md-in-sidebar');
                 }
-            }, 400);
-            this.windows.set(win, { timerId, typst });
+
+                if (isEditable) {
+                    try {
+                        let toggleBtn = doc.createElement('button');
+                        toggleBtn.className = 'md-toggle-btn';
+                        toggleBtn.innerText = 'MD预览';
+
+                        if (node.parentNode) {
+                            node.parentNode.appendChild(toggleBtn);
+                        }
+
+                        let isEditing = true;
+                        let initialText = getNodeRawText(node);
+                        if (initialText && initialText.trim() !== '') {
+                            updateRenderedView(initialText);
+                            renderedDiv.dataset.lastRawText = initialText;
+                            isEditing = false;
+                            node.style.display = 'none';
+                            renderedDiv.style.display = 'block';
+                            toggleBtn.innerText = '源码编辑';
+                        } else {
+                            isEditing = true;
+                            renderedDiv.style.display = 'none';
+                            node.style.display = '';
+                            toggleBtn.innerText = 'MD预览';
+                        }
+
+                        innerDiv.addEventListener('dblclick', (e) => {
+                            e.stopPropagation();
+                            if (renderedDiv.style.display !== 'none') {
+                                toggleBtn.click();
+                            }
+                        });
+
+                        toggleBtn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            let isPreview = (renderedDiv.style.display !== 'none');
+
+                            if (isPreview) {
+                                let w = renderedDiv.style.width;
+                                let h = renderedDiv.style.height;
+                                renderedDiv.style.display = 'none';
+                                node.style.display = '';
+                                if (node.getAttribute('contenteditable') === 'false') {
+                                    toggleBtn.innerText = 'MD预览';
+                                    return;
+                                }
+                                if (w) node.style.width = w;
+                                if (h) node.style.height = h;
+                                toggleBtn.innerText = 'MD预览';
+                                node.focus();
+                            } else {
+                                let w = node.style.width;
+                                let h = node.style.height;
+                                let currentText = getNodeRawText(node);
+                                if (renderedDiv.dataset.lastRawText !== currentText) {
+                                    updateRenderedView(currentText);
+                                    renderedDiv.dataset.lastRawText = currentText;
+                                }
+                                node.style.display = 'none';
+                                renderedDiv.style.display = 'block';
+                                if (w) renderedDiv.style.width = w;
+                                if (h) renderedDiv.style.height = h;
+                                toggleBtn.innerText = '源码编辑';
+                            }
+                        });
+                    } catch(err) {}
+                } else {
+                    let rawText = getNodeRawText(node);
+                    if (renderedDiv.dataset.lastRawText !== rawText) {
+                        updateRenderedView(rawText);
+                        renderedDiv.dataset.lastRawText = rawText;
+                    }
+                }
+            }
+            win.addEventListener('DOMContentLoaded', onLoad, true);
+            watch(win.document);
+            this.windows.set(win, { typst, dispose() {
+                win.removeEventListener('DOMContentLoaded', onLoad, true);
+                for (const { unload } of documents.values()) unload();
+                if (frameId !== null) win.cancelAnimationFrame(frameId);
+                pending.clear();
+            } });
         } catch (e) {
             logToFile("Window setup failed: " + e);
         }
@@ -1164,7 +1201,7 @@ function onMainWindowUnload({ window: win }) {
     const state = ZoteroMarkdownAnnotations.windows.get(win);
     if (!state) return;
     ZoteroMarkdownAnnotations.windows.delete(win);
-    win.clearInterval(state.timerId);
+    state.dispose();
     state.typst.dispose();
     try {
         let docs = [win.document];
@@ -1184,6 +1221,7 @@ function onMainWindowUnload({ window: win }) {
                     delete e._mdMutationObserver;
                 }
                 e._mdFitObserver?.disconnect();
+                e._mdAnchorObserver?.disconnect();
                 e._mdPopupContainer?.classList.remove('md-auto-popup');
                 e.remove();
             });

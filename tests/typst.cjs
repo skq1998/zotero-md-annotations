@@ -72,3 +72,16 @@ async function testPackages() {
     console.log('Transitive imports, manifest checks and version isolation passed');
 }
 testPackages().finally(() => fs.rmSync(temp, { recursive: true }));
+
+// Identical annotations share bounded preview output. Oversized results bypass it.
+const sandbox = {};
+vm.runInNewContext(fs.readFileSync(path.join(root, '../../bootstrap.js'), 'utf8'), sandbox);
+const cache = sandbox.previewCache(6);
+cache.put('a', '12');
+cache.put('b', '34');
+assert.equal(cache.get('a'), '12');
+cache.put('c', '56');
+assert.equal(cache.get('b'), undefined);
+cache.put('huge', '123456789');
+assert.equal(cache.get('huge'), undefined);
+assert.equal(cache.get('a'), '12');
