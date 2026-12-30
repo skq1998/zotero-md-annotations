@@ -44,16 +44,3 @@ assert.equal(view().widgets.length, 5);
 update({selection: {anchor: 0, head: state.doc.length}});
 assert.deepEqual(view(), {widgets: [], classes: []});
 console.log('CM6 preview, Markdown, code isolation, LaTeX, Typst, selection and source toggle passed');
-
-import {bounds} from '../editor/layout.js';
-const pane = {width: 1000, height: 418};
-const center = {x: 160, y: 30, width: 680, height: 358};
-const small = bounds(pane, center, -210, -110, true);
-assert.deepEqual(small, {x: 160, y: 30, width: 470, height: 248});
-const moved = bounds(pane, small, 168, 75, false);
-assert.deepEqual(moved, {x: 328, y: 105, width: 470, height: 248});
-assert.deepEqual(bounds(pane, moved, -2000, 1000, false), {x: 12, y: 158, width: 470, height: 248});
-assert.deepEqual(bounds(pane, moved, 2000, 1000, true), {x: 328, y: 105, width: 660, height: 301});
-assert.deepEqual(bounds({width: 260, height: 150}, moved, 0, 0, false),
-    {x: 12, y: 12, width: 236, height: 126});
-console.log('Drag, two-axis resize and small-pane bounds passed');

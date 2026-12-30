@@ -1,7 +1,6 @@
 import {EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
 import {EditorView, keymap, runScopeHandlers} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
-import {layout} from './layout.js';
 import {preview, sourceMode} from './preview.js';
 
 const placeholders = StateEffect.define();
@@ -52,23 +51,20 @@ function snippetKey(view, event, suite) {
     return true;
 }
 
-export function mount(parent, source, onChange, render) {
-    const field = preview(render);
+export function mount(parent, source, onChange, render, plain = false) {
+    const field = plain ? null : preview(render);
     const view = new EditorView({
         parent, doc: source,
         extensions: [
             history(), keymap.of([...historyKeymap, ...defaultKeymap]),
-            EditorView.lineWrapping, stops, field,
-            EditorView.contentAttributes.of({'aria-label': 'Markdown 批注', spellcheck: 'false'}),
+            EditorView.lineWrapping, ...(plain ? [] : [stops, field]),
+            EditorView.contentAttributes.of({'aria-label': plain ? '批注' : 'Markdown 批注', spellcheck: 'false'}),
             EditorView.updateListener.of(update => {
                 if (update.docChanged) onChange();
             })
         ]
     });
-    const popup = parent.closest('.annotation-popup');
-    const controls = popup ? layout(parent, popup) : {fit() {}, destroy() {}};
     return {
-        fit: controls.fit,
         setSource(enabled) {
             view.dispatch({effects: sourceMode.of(enabled), scrollIntoView: true});
             view.focus();
@@ -78,7 +74,7 @@ export function mount(parent, source, onChange, render) {
             if (!view.composing) runScopeHandlers(view, event, 'editor');
         },
         focus(hint) {
-            if (hint) {
+            if (field && hint) {
                 let position = source.length;
                 if (hint.index >= 0) {
                     let index = 0;
@@ -95,6 +91,6 @@ export function mount(parent, source, onChange, render) {
             view.requestMeasure();
         },
         text: () => view.state.doc.toString(),
-        destroy() { controls.destroy(); view.destroy(); }
+        destroy() { view.destroy(); }
     };
 }

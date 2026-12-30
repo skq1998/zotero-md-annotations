@@ -51,7 +51,8 @@ async function run() {
         confirm: () => false, close: () => closed = true,
         windowState: 0, STATE_NORMAL: 0, innerWidth: 550, innerHeight: 470, screenX: 10, screenY: 40
     };
-    const hooks = {ready() {}, mount(doc, host, initial, changed) {
+    const hooks = {ready() {}, mount(doc, host, initial, changed, plain) {
+        assert.equal(plain, !annotation.tags.some(tag => tag.name === '#md'));
         text = initial;
         edit = value => { text = value; changed(); };
         return {focus() {}, text: () => text};
@@ -131,8 +132,37 @@ async function run() {
     listeners.unload();
     assert.equal(persisted, 'unload draft');
     assert.equal(timers.size, 0);
+    for (const tags of [[], [{name: '#md-note'}]]) {
+        annotation.tags = tags;
+        persisted = annotation.comment = '';
+        const before = writes;
+        context.setup(child, reader, 'A', hooks);
+        assert.equal(writes, before);
+        assert.equal(controls.mode.hidden, true);
+        edit('普通文本 $x$');
+        fire(2000);
+        assert.equal(persisted, '普通文本 $x$');
+        edit('手动保存');
+        controls.save.onclick();
+        assert.equal(persisted, '手动保存');
+        assert.equal(annotation.tags, tags);
+        listeners.unload();
+        context.setup(child, reader, 'A', hooks);
+        assert.equal(text, '手动保存');
+        listeners.unload();
+    }
     annotation.type = 'highlight';
-    assert.throws(() => context.setup(child, reader, 'A', hooks), /Note unavailable/);
+    annotation.text = 'original quote';
+    annotation.tags = [{name: '#md'}];
+    context.setup(child, reader, 'A', hooks);
+    assert.equal(controls.mode.hidden, false);
+    edit('**comment**');
+    controls.save.onclick();
+    assert.equal(persisted, '**comment**');
+    assert.equal(annotation.text, 'original quote');
+    assert.deepEqual(annotation.tags, [{name: '#md'}]);
+    annotation.readOnly = true;
+    assert.throws(() => context.setup(child, reader, 'A', hooks), /Annotation unavailable/);
     console.log('Note tags, return destination, geometry, autosave, shortcuts, close, conflict and type checks passed');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
