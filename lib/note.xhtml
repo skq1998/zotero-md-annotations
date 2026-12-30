@@ -3,43 +3,83 @@
 <head>
   <title>Markdown 笔记</title>
   <style>
-    :root { color-scheme: light dark; font: menu; color: CanvasText; background: Canvas; }
+    :root { color-scheme: light dark; --accent: light-dark(#2f62d0, #8ab0ff); font: menu; color: CanvasText; background: Canvas; }
     body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
     header, footer { display: flex; align-items: center; gap: 8px; padding: 9px 14px; flex-wrap: wrap;
       background: color-mix(in srgb, CanvasText 4%, Canvas); user-select: none; }
     header { border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
     button { font: inherit; padding: 4px 10px; cursor: pointer; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: Canvas; color: inherit; }
-    button:hover:enabled { color: AccentColorText; background: AccentColor; }
+    button:hover:enabled { background: color-mix(in srgb, CanvasText 9%, Canvas); }
     button:disabled { opacity: .45; cursor: default; }
-    nav { display: flex; gap: 4px; align-items: center; }
-    nav button { padding: 4px 7px; display: inline-flex; align-items: center; }
-    nav svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    nav { display: flex; gap: 2px; align-items: center; }
+    .icon { padding: 4px 7px; display: inline-flex; align-items: center; border-color: transparent; background: transparent; }
+    svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    #accent { height: 3px; flex: none; }
+    #quote { margin: 10px max(14px, calc((100% - 758px) / 2)) 4px; padding-inline-start: 10px; border-inline-start: 3px solid; max-height: 4.5em; overflow: auto;
+      line-height: 1.5; font-size: 13px; color: color-mix(in srgb, CanvasText 66%, Canvas); user-select: text; overflow-wrap: anywhere; }
+    #quote[hidden] { display: none; }
+    @media (max-width: 430px) {
+      header { gap: 2px; padding-inline: 4px; }
+      header #markdown, #mode button { padding-inline: 5px; }
+      header .icon { padding-inline: 5px; }
+    }
     #page { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
     #markdown, #status { margin-inline-start: auto; }
-    #lineNumbers[aria-pressed="true"], #diagnose[aria-pressed="true"], #markdown[aria-pressed="true"] { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
+    #markdown { font-weight: 600; }
+    #lineNumbers[aria-pressed="true"], #markdown[aria-pressed="true"] { color: var(--accent); border-color: transparent;
+      background: color-mix(in srgb, var(--accent) 16%, transparent); }
+    #mode { display: flex; padding: 2px; border-radius: 7px; background: color-mix(in srgb, CanvasText 9%, transparent); }
+    #mode[hidden] { display: none; }
+    #mode button { padding: 2px 10px; border: 1px solid transparent; border-radius: 5px; background: transparent; }
+    #mode button[aria-pressed="true"] { background: light-dark(#fff, #55555c); box-shadow: 0 1px 2px #0003; }
+    #menu { position-area: bottom span-left; inset: auto; margin: 4px 0; padding: 4px; border-radius: 8px; color: CanvasText; background: Canvas;
+      border: 1px solid color-mix(in srgb, currentColor 18%, transparent); box-shadow: 0 4px 16px #0003; }
+    #menu button { display: block; width: 100%; text-align: start; white-space: nowrap; border-color: transparent; }
+    #menu button[hidden] { display: none; }
     main { contain: layout; flex: 1; min-height: 0; padding: 0 6px; }
-    footer { border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 12px; }
+    /* Keep long lines readable while the scrollbar stays at the window edge. */
+    #editor .cm-scroller { padding-inline: max(0px, calc((100% - 770px) / 2)); }
+    #editor .cm-editor .cm-gutters.cm-gutters-before { background: transparent; border-right-color: transparent; }
+    #editor .cm-editor .cm-gutters .cm-activeLineGutter { color: var(--accent); background: transparent; box-shadow: none; }
+    footer { padding-block: 4px; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 12px; }
     #closeWarning:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; }
     #discard { color: light-dark(#af200c, #ff9587); }
-    #tags { color: LinkText; }
+    #tags { opacity: .65; }
+    /* Autosave does the work. Offer the button only while something is unsaved. */
+    #save { padding: 1px 10px; }
+    #save:disabled { visibility: hidden; }
     #status.error { color: light-dark(#af200c, #ff9587); }
   </style>
 </head>
 <body>
+  <div id="accent"></div>
   <header>
     <nav aria-label="PDF 位置">
-      <button id="back" aria-label="后退到批注">
+      <button id="back" class="icon" aria-label="后退到批注">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m5-5L3 8l5 5"/></svg>
       </button>
-      <button id="forward" title="前进到原阅读位置" aria-label="前进到原阅读位置" disabled="disabled">
+      <button id="forward" class="icon" title="前进到原阅读位置" aria-label="前进到原阅读位置" disabled="disabled">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3l5 5-5 5"/></svg>
       </button>
       <span id="page" title="批注所在页"></span>
     </nav>
     <button id="markdown" aria-pressed="false">MD</button>
-    <button id="mode">仅源码</button>
-    <button id="lineNumbers" aria-pressed="false">行号</button>
+    <div id="mode" role="group" aria-label="显示方式">
+      <button id="live" aria-pressed="true">预览</button>
+      <button id="source" aria-pressed="false">源码</button>
+    </div>
+    <button id="lineNumbers" class="icon" aria-pressed="false" aria-label="行号">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 4h7M7 8h7M7 12h7M2 3l1.2-.8V6M2 10.2c.3-1 2.2-.9 2 .2-.1.7-1.3 1.3-2 2.6h2.2"/></svg>
+    </button>
+    <button id="more" class="icon" popovertarget="menu" title="更多" aria-label="更多">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" d="M3 8h.01M8 8h.01M13 8h.01"/></svg>
+    </button>
+    <div id="menu" popover="auto">
+      <button id="diagnose" popovertarget="menu" popovertargetaction="hide" aria-pressed="false" title="仅在内存中记录本窗口的性能数据，不含正文。重新开始会清空上次记录。">开启诊断</button>
+      <button id="exportDiagnostics" popovertarget="menu" popovertargetaction="hide" hidden="hidden" title="停止记录并保存到本地">导出 JSON</button>
+    </div>
   </header>
+  <div id="quote" role="note" aria-label="高亮原文" hidden="hidden"></div>
   <main class="md-cm" id="editor"></main>
   <div id="closeWarning" role="alert" hidden="hidden">
     <span>尚未确认保存。关闭可能丢失更改，建议先复制内容。</span>
@@ -47,8 +87,6 @@
     <button id="discard">放弃未保存的更改并关闭</button>
   </div>
   <footer>
-    <button id="diagnose" aria-pressed="false" title="仅在内存中记录本窗口的性能数据，不含正文。重新开始会清空上次记录。">开启诊断</button>
-    <button id="exportDiagnostics" hidden="hidden" title="停止记录并保存到本地">导出 JSON</button>
     <span id="diagnosticInfo" role="status"></span>
     <span id="tags"></span><span id="status" role="status"></span><button id="save" title="立即保存 (Ctrl / ⌘ + S)" disabled="disabled">保存</button></footer>
 </body>

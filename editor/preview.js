@@ -2,6 +2,7 @@ import {StateEffect, StateField} from '@codemirror/state';
 import {Decoration, EditorView, WidgetType, ViewPlugin} from '@codemirror/view';
 import {parser, Strikethrough} from '@lezer/markdown';
 import {TreeFragment} from '@lezer/common';
+import {labels} from './labels.js';
 
 const markdown = parser.configure([Strikethrough, {
     defineNodes: ['Formula'],
@@ -56,7 +57,7 @@ class Formula extends WidgetType {
         const element = view.dom.ownerDocument.createElement(this.block ? 'div' : 'span');
         owners.set(element, pool);
         element.className = 'cm-md-formula';
-        element.title = '点击编辑源码';
+        element.title = labels.edit;
         element.addEventListener('mousedown', event => {
             if (event.button !== 0) return;
             event.preventDefault();

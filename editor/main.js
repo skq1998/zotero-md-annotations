@@ -2,6 +2,7 @@ import {Compartment} from '@codemirror/state';
 import {EditorView, GutterMarker, highlightActiveLineGutter, keymap, lineNumbers, lineNumberWidgetMarker, runScopeHandlers} from '@codemirror/view';
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
+import {labels} from './labels.js';
 
 // A rendered display equation occupies one block for several source lines.
 class BlockNumber extends GutterMarker {
@@ -61,7 +62,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
     const gutter = new Compartment();
     const extensions = enabled => [
         ...(enabled ? [field, schedulePreview(field, probe)] : []),
-        EditorView.contentAttributes.of({'aria-label': enabled ? 'Markdown 批注' : '批注', spellcheck: 'false'})
+        EditorView.contentAttributes.of({'aria-label': enabled ? labels.markdown : labels.plain, spellcheck: 'false'})
     ];
     const view = new EditorView({
         parent, doc: source,

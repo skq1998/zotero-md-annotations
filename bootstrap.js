@@ -309,6 +309,9 @@ var ZoteroMarkdownAnnotations = {
             const rootURI = this.rootURI;
             const ui = {logToFile};
             Services.scriptloader.loadSubScript(rootURI + 'lib/annotation-ui.js', ui);
+            const text = {Zotero};
+            Services.scriptloader.loadSubScript(rootURI + 'lib/strings.js', text);
+            const {tr} = text;
             function ensureFonts(doc) {
                 if (doc.katexFontsLoaded) return;
                 if (!win.loadKaTeXFonts) {
@@ -318,6 +321,11 @@ var ZoteroMarkdownAnnotations = {
             }
 
             let styleCSS = `
+                .my-markdown-rendered-view, .md-cm {
+                    --md-link: light-dark(#2f62d0, #8ab0ff);
+                    --md-rule: color-mix(in srgb, currentColor 15%, transparent);
+                }
+                .md-tools { --md-link: light-dark(#2f62d0, #8ab0ff); }
                 .my-markdown-rendered-view { 
                     padding: 8px; 
                     cursor: text; 
@@ -347,6 +355,8 @@ var ZoteroMarkdownAnnotations = {
                 }
                 .expandable-editor:not(.expanded) .my-markdown-rendered-view { 
                     max-height: 48px !important; 
+                    /* Fade a clipped line. Shorter comments end above the gradient. */
+                    mask-image: linear-gradient(#000 32px, transparent 48px);
                     overflow: hidden !important; 
                     resize: none !important; 
                 }
@@ -403,7 +413,7 @@ var ZoteroMarkdownAnnotations = {
                     max-height: var(--md-source-limit) !important;
                     min-height: 0 !important;
                     resize: none !important;
-                    font-size: 15px !important;
+                    font-size: 14px !important;
                     line-height: 1.5 !important;
                     padding: 12px !important;
                     overflow-wrap: anywhere;
@@ -423,13 +433,13 @@ var ZoteroMarkdownAnnotations = {
                     cursor: text;
                     user-select: text;
                 }
-                .annotation-popup:has(.md-source-editing) {
+                .annotation-popup:has(.md-source-editing, .my-markdown-rendered-view.md-in-popup) {
                     width: min(420px, calc(100% - 20px)) !important;
                 }
-                .annotation-popup:has(.md-cm[style*="width:"]) {
+                .annotation-popup:has(.md-cm[style*="width:"], .my-markdown-rendered-view.md-in-popup[style*="width:"]) {
                     width: fit-content !important;
                 }
-                .md-cm .cm-editor { height: 100%; font-size: 15px; color: inherit; outline: none; }
+                .md-cm .cm-editor { height: 100%; font-size: 14px; color: inherit; outline: none; }
                 .md-cm .cm-scroller { overflow: auto; line-height: 1.6; font-family: inherit; }
                 .md-cm .cm-editor .cm-gutters.cm-gutters-before {
                     background: color-mix(in srgb, CanvasText 4%, Canvas);
@@ -438,35 +448,39 @@ var ZoteroMarkdownAnnotations = {
                     user-select: none;
                 }
                 .md-cm .cm-editor .cm-lineNumbers .cm-gutterElement {
-                    padding: 0 7px; min-width: 3ch; font: 12px/24px monospace;
+                    padding: 0 7px; min-width: 3ch; font: 12px/22.4px monospace;
                     font-variant-numeric: tabular-nums;
                 }
                 .md-cm .cm-editor .cm-gutters .cm-activeLineGutter {
                     color: CanvasText; background: color-mix(in srgb, AccentColor 19%, Canvas);
                     box-shadow: inset 2px 0 AccentColor; font-weight: bold;
                 }
-                .md-cm .cm-content { padding: 14px 12px 14px 4px; caret-color: currentColor; }
+                .md-cm .cm-content { min-width: 0; padding: 14px 12px 14px 4px; caret-color: currentColor; }
                 .md-cm .cm-md-bold, .md-cm [class*="cm-md-h"] { font-weight: bold; }
                 .md-cm .cm-md-h1 { font-size: 1.55em; }
                 .md-cm .cm-md-h2 { font-size: 1.3em; }
                 .md-cm .cm-md-h3 { font-size: 1.15em; }
-                .md-cm .cm-md-heading-marker { color: LinkText; font-family: monospace; }
+                .md-cm .cm-md-heading-marker { color: var(--md-link); font-family: monospace; }
                 .md-cm .cm-md-italic { font-style: italic; }
                 .md-cm .cm-md-strike { text-decoration: line-through; }
-                .md-cm .cm-md-link { color: LinkText; text-decoration: underline; }
+                .md-cm .cm-md-link { color: var(--md-link); text-decoration: underline; }
                 .md-cm .cm-md-code { font-family: monospace; background: color-mix(in srgb, currentColor 9%, transparent); }
-                .md-cm .cm-md-formula { cursor: pointer; max-width: 100%; overflow-x: auto; }
+                .md-cm .cm-md-formula { cursor: pointer; max-width: 100%; overflow-x: auto; white-space: normal; }
                 .md-cm .cm-md-formula > p { display: inline; margin: 0; }
-                .md-cm .cm-md-formula .katex-display { margin: .5em 0; overflow-x: auto; padding: 3px; }
+                /* A block here would push CodeMirror's widget buffers onto blank lines of their own. */
+                .md-cm .cm-md-formula .katex-display {
+                    display: inline-block !important; width: 100%; box-sizing: border-box; vertical-align: top;
+                    margin: 5px 0 !important; padding: 3px !important;
+                }
                 .md-cm .cm-md-formula img { max-width: 100%; }
                 /* Own a row in normal flow. Zotero controls the entire native header. */
                 .md-tools {
                     display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
-                    box-sizing: border-box; width: 100%; padding: 3px 6px;
+                    box-sizing: border-box; width: 100%; padding: 2px 6px;
                     font-size: 12px; line-height: 1.25; user-select: none;
                 }
                 .md-tools .md-choice, .md-tools .md-toggle-btn {
-                    color: inherit; background: transparent; padding: 2px 6px; min-height: 22px;
+                    color: inherit; background: transparent; padding: 1px 6px; min-height: 20px;
                     font: inherit; cursor: pointer; border-radius: 5px;
                     border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
                 }
@@ -475,14 +489,15 @@ var ZoteroMarkdownAnnotations = {
                     background: color-mix(in srgb, currentColor 10%, transparent);
                 }
                 .md-tools .md-choice[aria-pressed="true"] {
-                    background: #3269c8; border-color: #3269c8; color: white;
+                    color: var(--md-link); border-color: transparent;
+                    background: color-mix(in srgb, var(--md-link) 16%, transparent);
                 }
                 .md-tools .md-save-state { font-size: 11px; opacity: .8; }
                 .md-tools .md-save-state:empty { display: none; }
                 .md-tools .md-mode { order: 2; }
-                .md-tools .md-detach { order: 4; width: 24px; padding: 0; display: grid; place-items: center; }
+                .md-tools .md-detach { order: 4; width: 24px; padding: 0; border-color: transparent; display: grid; place-items: center; }
                 .md-detach > svg {
-                    width: 18px; height: 18px; fill: none; stroke: currentColor;
+                    width: 16px; height: 16px; fill: none; stroke: currentColor;
                     stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; pointer-events: none;
                 }
                 .md-tools .md-toggle-btn:not(.md-mode):not(.md-detach) { order: 3; }
@@ -491,15 +506,16 @@ var ZoteroMarkdownAnnotations = {
                 .md-in-popup .katex-display > .katex { width: max-content; margin-inline: auto; }
                 .md-auto-popup { width: var(--md-width) !important; max-width: none !important; min-width: 0 !important; translate: var(--md-offset); }
                 .md-auto-popup .my-markdown-rendered-view.md-in-popup { max-height: var(--md-height, 380px) !important; }
-                .my-markdown-rendered-view.md-in-popup { resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
+                .my-markdown-rendered-view.md-in-popup { font-size: 14px; resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
                 [contenteditable].md-in-popup { resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
                 
-                .my-markdown-rendered-view h1 { font-size: 1.4em; font-weight: bold; margin: 0.6em 0 0.3em 0; border-bottom: 1px solid #ccc; padding-bottom: 0.2em; }
-                .my-markdown-rendered-view h2 { font-size: 1.25em; font-weight: bold; margin: 0.5em 0 0.3em 0; border-bottom: 1px solid #eee; padding-bottom: 0.2em; }
+                .my-markdown-rendered-view h1 { font-size: 1.4em; font-weight: bold; margin: 0.6em 0 0.3em 0; border-bottom: 1px solid var(--md-rule); padding-bottom: 0.2em; }
+                .my-markdown-rendered-view h2 { font-size: 1.25em; font-weight: bold; margin: 0.5em 0 0.3em 0; border-bottom: 1px solid var(--md-rule); padding-bottom: 0.2em; }
                 .my-markdown-rendered-view h3 { font-size: 1.1em; font-weight: bold; margin: 0.5em 0 0.2em 0; }
                 .my-markdown-rendered-view h4, .my-markdown-rendered-view h5, .my-markdown-rendered-view h6 { font-size: 1em; font-weight: bold; margin: 0.4em 0 0.2em 0; }
-                .my-markdown-rendered-view hr { border: none; border-top: 1px solid #ccc; margin: 0.8em 0; display: block; }
-                .my-markdown-rendered-view blockquote { border-left: 3px solid #ccc; margin: 0.4em 0; padding-left: 8px; color: #666; }
+                .my-markdown-rendered-view hr { border: none; border-top: 1px solid var(--md-rule); margin: 0.8em 0; display: block; }
+                .my-markdown-rendered-view blockquote { border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent); margin: 0.4em 0; padding-left: 8px; color: color-mix(in srgb, currentColor 72%, transparent); }
+                .my-markdown-rendered-view a { color: var(--md-link); }
                 
                 .my-markdown-rendered-view ol, .my-markdown-rendered-view ul {
                     padding-left: 18px !important;
@@ -801,6 +817,9 @@ var ZoteroMarkdownAnnotations = {
             function loadEditor(frame) {
                 const scope = new Cu.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(), {sandboxPrototype: frame,
                     sandboxName: 'Markdown annotation editor', wantXrays: true});
+                scope.editorLabels = Cu.cloneInto({
+                    markdown: tr('Markdown 批注'), plain: tr('批注'), edit: tr('点击编辑源码')
+                }, scope);
                 Services.scriptloader.loadSubScriptWithOptions(rootURI + 'lib/editor.js',
                     {target: scope, allowUnsafeURL: true});
                 return scope.AnnotationEditor;
@@ -836,7 +855,7 @@ var ZoteroMarkdownAnnotations = {
                     label.className = 'md-save-state';
                     const schedule = ui.draftSchedule(win, commit, () => {
                         dirty = true;
-                        label.textContent = '待保存';
+                        label.textContent = tr('待保存');
                     });
                     function commit() {
                         if (!dirty) return true;
@@ -861,7 +880,7 @@ var ZoteroMarkdownAnnotations = {
                             label.textContent = '';
                             return true;
                         } catch (error) {
-                            label.textContent = '未保存，请复制正文';
+                            label.textContent = tr('未保存，请复制正文');
                             logToFile('Popup save: ' + error.message);
                             return false;
                         }
@@ -895,7 +914,7 @@ var ZoteroMarkdownAnnotations = {
                         label.remove();
                         if (!flush()) {
                             const draft = editor.text();
-                            win.setTimeout(() => win.prompt('原批注已更改，未覆盖。请复制未保存的草稿：', draft), 0);
+                            win.setTimeout(() => win.prompt(tr('原批注已更改，未覆盖。请复制未保存的草稿：'), draft), 0);
                         }
                     }});
                     fitSource(node);
@@ -1320,6 +1339,7 @@ var ZoteroMarkdownAnnotations = {
                     return;
                 }
                 const api = {Zotero, Services, Cu, Cc, Ci, IOUtils, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment};
+                Services.scriptloader.loadSubScript(rootURI + 'lib/strings.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/diagnostics.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
                 const child = api.openNote(reader, annotation, {
@@ -1396,7 +1416,7 @@ var ZoteroMarkdownAnnotations = {
                 path.setAttribute('d', 'M3 7V3h4 M13 3h4v4 M3 13v4h4 M13 17h4v-4');
                 svg.appendChild(path);
                 button.appendChild(svg);
-                button.title = '在独立窗口编辑批注';
+                button.title = tr('在独立窗口编辑批注');
                 button.setAttribute('aria-label', button.title);
                 button.addEventListener('mousedown', e => e.preventDefault());
                 button.addEventListener('click', e => {
@@ -1518,7 +1538,7 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
             function setToggle(button, editing) {
-                if (button) button.innerText = editing ? 'MD预览' : '源码编辑';
+                if (button) button.innerText = tr(editing ? '预览' : '源码');
             }
             function processEditor(node, inPopup, toggled) {
                 let doc = node.ownerDocument || win.document;
@@ -1530,7 +1550,7 @@ var ZoteroMarkdownAnnotations = {
                 const choice = bar.firstElementChild;
                 choice.setAttribute('aria-pressed', String(enabled));
                 choice.disabled = !card || !node.id || node.getAttribute('contenteditable') === 'false' || card.classList.contains('read-only');
-                choice.title = choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown';
+                choice.title = tr(choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown');
                 if (inPopup) noteButton(node, bar, !choice.disabled);
                 if (!enabled) {
                     restoreText(node, bar);
@@ -1785,7 +1805,7 @@ var ZoteroMarkdownAnnotations = {
                                 e.stopPropagation();
                                 e.preventDefault();
                                 const source = node.classList.toggle('md-source-only');
-                                mode.innerText = source ? '即时渲染' : '仅源码';
+                                mode.innerText = tr(source ? '预览' : '源码');
                                 live.get(node)?.editor.setSource(source);
                                 fitSource(node);
                             });
@@ -1808,7 +1828,7 @@ var ZoteroMarkdownAnnotations = {
                             function edit(hint) {
                                 if (node.getAttribute('contenteditable') === 'false') return;
                                 if (!live.has(node)) {
-                                    mode.innerText = '仅源码';
+                                    mode.innerText = tr('源码');
                                     renderedDiv.style.display = 'none';
                                     node.style.display = '';
                                     node._mdPopupContainer.classList.remove('md-auto-popup');

@@ -19,6 +19,8 @@ async function run() {
         IOUtils: {async writeUTF8(file, text) { assert.equal(file, 'local.json'); output = text; }}
     };
     const root = process.argv[2] || path.join(__dirname, '..');
+    context.Zotero = {locale: 'zh-CN'};
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'lib/strings.js'), 'utf8'), context);
     vm.runInNewContext(fs.readFileSync(path.join(root, 'lib/diagnostics.js'), 'utf8'), context);
     const probe = context.createDiagnostics(child, host, () => 'live', {plugin: 'test'});
     assert.equal(frame, undefined);

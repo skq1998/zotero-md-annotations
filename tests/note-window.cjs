@@ -38,6 +38,7 @@ async function run() {
             setBoolPref: (_, value) => numberPref = value,
             getStringPref: () => preference, setStringPref: (_, value) => preference = value}},
         Zotero: {
+            locale: 'zh-CN',
             Reader: {_readers: [reader], getByTabID: () => active, open: (id, loc) => calls.push([id, loc])},
             Items: {getByLibraryAndKey: () => ({annotationComment: persisted, hasTag: name => annotation.tags.some(t => t.name === name), hasChanged: () => false})},
             Promise: {delay: async () => {}}, logError: error => errors.push(error)
@@ -45,7 +46,7 @@ async function run() {
     };
     const child = {
         focus() { raised++; },
-        document: {getElementById: id => controls[id] ||= {addEventListener() {}, setAttribute(name, value) { this[name] = value; }, classList: {toggle() {}}}},
+        document: {getElementById: id => controls[id] ||= {style: {}, addEventListener() {}, setAttribute(name, value) { this[name] = value; }, classList: {toggle() {}}}},
         addEventListener(name, listener) {
             listeners[name] = listener;
             if (name === 'close') close = listener;
@@ -64,7 +65,7 @@ async function run() {
             setLineNumbers(enabled) { controls.numbered = enabled; },
             setMarkdown(enabled) { plain = !enabled; controls.plain = plain; }};
     }};
-    for (const script of ['annotation-ui.js', 'note-window.js']) {
+    for (const script of ['strings.js', 'annotation-ui.js', 'note-window.js']) {
         vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', script), 'utf8'), context);
     }
     context.remember(child);
@@ -215,19 +216,27 @@ async function run() {
     assert.equal(controls.mode.hidden, false);
     assert.equal(controls.markdown['aria-pressed'], 'true');
     assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md', '#md-note']);
-    controls.mode.onclick();
+    controls.source.onclick();
+    assert.equal(controls.source['aria-pressed'], 'true');
     controls.markdown.onclick();
     assert.equal(controls.mode.hidden, true);
     assert.equal(controls.plain, true);
     assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md-note']);
     controls.markdown.onclick();
-    assert.equal(controls.mode.textContent, '仅源码');
+    assert.equal(controls.live['aria-pressed'], 'true');
     assert.equal(timers.size, 0);
     listeners.unload();
     annotation.type = 'highlight';
     annotation.text = 'original quote';
     annotation.tags = [{name: '#md'}];
+    assert.equal(controls.quote.hidden, true);
+    annotation.text = 'original <i>quote</i>';
+    annotation.color = '#5fb236';
     context.setup(child, reader, 'A', hooks);
+    assert.equal(controls.quote.textContent, 'original quote');
+    assert.equal(controls.quote.hidden, false);
+    assert.equal(controls.accent.style.backgroundColor, '#5fb236');
+    annotation.text = 'original quote';
     assert.equal(controls.mode.hidden, false);
     edit('## 标题\n');
     fire(2000);
