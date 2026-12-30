@@ -1,58 +1,27 @@
-name: Release
-
+name: Attach verified v0.3.3 XPI
 on:
   push:
-    tags:
-      - 'v*'
-
+    branches: [publish-v0.3.3]
+permissions:
+  contents: write
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  attach:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-
-      - name: Build XPI
+      - name: Fetch and verify the stable channel package
         run: |
-          python build.py
-          python -B tests/updates.py
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Test packaged Typst compiler
+          file=zotero-md-annotations-release_v0.3.3.xpi
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/skq1998/zotero-md-annotations/ea7dfceb6c5c30f446588c7281835f5659d559cd/$file" -o "$file"
+          echo "5f01660f42ba8ac83830f07463c3e69a5c0a0378dcb179995f5be198d88e0a21  $file" | sha256sum --check
+      - name: Attach and check the release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: skq1998/zotero-md-annotations
         run: |
-          node --check bootstrap.js
-          unzip -q zotero-md-annotations-*.xpi -d "$RUNNER_TEMP/annotations"
-          node tests/typst.cjs "$RUNNER_TEMP/annotations"
-
-      - name: Check out the Zotero update channel
-        uses: actions/checkout@v4
-        with:
-          ref: release-assets
-          path: channel
-
-      - name: Validate release version and stage update
-        run: python publish_update.py zotero-md-annotations-*.xpi "$GITHUB_REF_NAME" channel
-
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: zotero-md-annotations-*.xpi
-          generate_release_notes: true
-
-      - name: Publish update after the release succeeds
-        working-directory: channel
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add updates.json "zotero-md-annotations-release_${GITHUB_REF_NAME}.xpi"
-          git commit -m "Publish Zotero update $GITHUB_REF_NAME"
-          git push origin HEAD:release-assets
+          file=zotero-md-annotations-release_v0.3.3.xpi
+          if ! gh release view v0.3.3 --json assets --jq '.assets[].name' | grep -Fxq "$file"; then
+            gh release upload v0.3.3 "$file"
+          fi
+          gh release download v0.3.3 --pattern "$file" --dir verified
+          cmp "$file" "verified/$file"
