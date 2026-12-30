@@ -41,7 +41,7 @@ async function run() {
         }
     };
     const child = {
-        document: {getElementById: id => controls[id] ||= {setAttribute(name, value) { this[name] = value; }, classList: {toggle() {}}}},
+        document: {getElementById: id => controls[id] ||= {addEventListener() {}, setAttribute(name, value) { this[name] = value; }, classList: {toggle() {}}}},
         addEventListener(name, listener) {
             listeners[name] = listener;
             if (name === 'close') close = listener;
@@ -207,3 +207,39 @@ async function run() {
     console.log('Note tags, return destination, geometry, autosave, shortcuts, close, conflict and type checks passed');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
+
+{
+    const context = {}, listeners = {}, timers = new Map();
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'lib/annotation-ui.js'), 'utf8'), context);
+    const clock = {
+        setTimeout(fn, delay) { const id = {fn}; timers.set(id, delay); return id; },
+        clearTimeout(id) { timers.delete(id); }
+    };
+    const fire = ms => {
+        const id = Array.from(timers.keys()).find(id => timers.get(id) === ms);
+        assert.ok(id);
+        timers.delete(id);
+        id.fn();
+    };
+    let writes = 0;
+    const schedule = context.draftSchedule(clock, () => writes++, () => {});
+    schedule.watch({addEventListener(name, fn) { listeners[name] = fn; }});
+    schedule.changed();
+    listeners.compositionstart();
+    schedule.changed();
+    assert.deepEqual([...timers.values()], [10000]);
+    listeners.compositionend();
+    assert.equal(writes, 0);
+    fire(2000);
+    assert.equal(writes, 1);
+    listeners.compositionstart();
+    schedule.changed();
+    fire(10000);
+    schedule.auto();
+    assert.equal(writes, 1);
+    listeners.compositionend();
+    fire(50);
+    assert.equal(writes, 2);
+    assert.equal(timers.size, 0);
+    console.log('IME idle, deadline and blur save deferral passed');
+}

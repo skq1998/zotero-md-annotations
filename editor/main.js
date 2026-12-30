@@ -1,56 +1,7 @@
-import {Compartment, EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
+import {Compartment} from '@codemirror/state';
 import {EditorView, keymap, runScopeHandlers} from '@codemirror/view';
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
-import {preview, sourceMode} from './preview.js';
-
-const placeholders = StateEffect.define();
-const stops = StateField.define({
-    create: () => [],
-    update(queue, tr) {
-        const change = tr.effects.find(e => e.is(placeholders));
-        if (change) return change.value;
-        if (tr.isUserEvent('undo') || tr.isUserEvent('redo') || tr.isUserEvent('select.pointer')) return [];
-        if (!tr.docChanged) return queue;
-        return queue.map(({anchor, head}) => ({
-            anchor: tr.changes.mapPos(anchor, 1),
-            head: tr.changes.mapPos(head, 1)
-        }));
-    }
-});
-
-function snippetKey(view, event, suite) {
-    if (!suite || view.composing || event.isComposing || event.keyCode === 229 ||
-        event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return false;
-    const {state} = view, selection = state.selection.main;
-    const tab = event.key === 'Tab' && !event.shiftKey;
-    if (!tab && (event.key.length !== 1 || !suite.accepts(event.key))) return false;
-    const pending = state.field(stops);
-    if (tab && pending.length) {
-        view.dispatch({selection: pending[0], effects: placeholders.of(pending.slice(1)), scrollIntoView: true});
-        return true;
-    }
-    if (state.selection.ranges.length !== 1 || (!selection.empty && event.key !== '/')) return false;
-    const to = selection.to;
-    const edit = suite.match(state.sliceDoc(0, selection.from), tab ? '' : event.key,
-        state.sliceDoc(to, to + 4), state.sliceDoc(selection.from, to));
-    if (!edit) return false;
-    if (edit.jump) {
-        view.dispatch({selection: {anchor: to + edit.jump}, scrollIntoView: true});
-        return true;
-    }
-    const from = to - edit.remove;
-    const points = (edit.stops || []).map(stop => ({
-        anchor: from + stop.start, head: from + stop.start + stop.length
-    }));
-    const selectionAfter = points.shift() || {anchor: from + edit.text.length - (edit.back || 0)};
-    const changes = state.changes({from, to, insert: edit.text});
-    for (const point of pending) points.push({
-        anchor: changes.mapPos(point.anchor, 1), head: changes.mapPos(point.head, 1)
-    });
-    view.dispatch({changes, selection: selectionAfter, effects: placeholders.of(points),
-        annotations: Transaction.userEvent.of('input.complete'), scrollIntoView: true});
-    return true;
-}
+import {preview, sourceMode, schedulePreview} from './preview.js';
 
 // In Zotero's XHTML windows Gecko can leave the native caret before the
 // inserted line break. The next native input then lands on the previous line.
@@ -68,7 +19,7 @@ export function mount(parent, source, onChange, render, plain = false) {
     const field = preview(render);
     const language = new Compartment();
     const extensions = enabled => [
-        ...(enabled ? [stops, field] : []),
+        ...(enabled ? [field, schedulePreview(field)] : []),
         EditorView.contentAttributes.of({'aria-label': enabled ? 'Markdown 批注' : '批注', spellcheck: 'false'})
     ];
     const view = new EditorView({
@@ -81,6 +32,7 @@ export function mount(parent, source, onChange, render, plain = false) {
             })
         ]
     });
+    let snapshot, text;
     return {
         setMarkdown(enabled) {
             view.dispatch({effects: language.reconfigure(extensions(enabled)), scrollIntoView: true});
@@ -90,7 +42,6 @@ export function mount(parent, source, onChange, render, plain = false) {
             view.dispatch({effects: sourceMode.of(enabled), scrollIntoView: true});
             view.focus();
         },
-        handle: (event, suite) => !plain && snippetKey(view, event, suite),
         deleteKey(event) {
             if (!view.composing) runScopeHandlers(view, event, 'editor');
         },
@@ -111,7 +62,14 @@ export function mount(parent, source, onChange, render, plain = false) {
             view.focus();
             view.requestMeasure();
         },
-        text: () => view.state.doc.toString(),
+        text() {
+            // Save verification may poll the same immutable document several times.
+            if (snapshot !== view.state.doc) {
+                snapshot = view.state.doc;
+                text = snapshot.toString();
+            }
+            return text;
+        },
         destroy() { view.destroy(); }
     };
 }

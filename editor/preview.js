@@ -1,5 +1,5 @@
 import {StateEffect, StateField} from '@codemirror/state';
-import {Decoration, EditorView, WidgetType} from '@codemirror/view';
+import {Decoration, EditorView, WidgetType, ViewPlugin} from '@codemirror/view';
 import {parser, Strikethrough} from '@lezer/markdown';
 import {TreeFragment} from '@lezer/common';
 
@@ -43,7 +43,7 @@ class Formula extends WidgetType {
             event.preventDefault();
             event.stopPropagation();
             const pos = view.posAtDOM(element);
-            view.dispatch({selection: {anchor: pos + this.offset}, scrollIntoView: true});
+            view.dispatch({selection: {anchor: pos + this.offset}, effects: refresh.of(null), scrollIntoView: true});
             view.focus();
         });
         this.render(element, this.source);
@@ -110,6 +110,9 @@ function decorate(tree, state, render) {
     return Decoration.set(ranges, true);
 }
 
+// Keep input transactions cheap. Until the next refresh, map the previous
+// decorations and accumulate only the changes since the last parsed document.
+export const refresh = StateEffect.define();
 export function preview(render) {
     return StateField.define({
         create(state) {
@@ -118,18 +121,66 @@ export function preview(render) {
         },
         update(value, tr) {
             const mode = tr.effects.find(e => e.is(sourceMode));
-            if (!mode && !tr.docChanged && !tr.selection) return value;
-            const source = mode ? mode.value : value.source;
-            if (source) return {source, ranges: Decoration.none};
+            const now = mode || tr.effects.some(e => e.is(refresh));
+            if (!now && !tr.docChanged && !tr.selection) return value;
+            if (mode ? mode.value : value.source) return {source: true, ranges: Decoration.none};
+            let changes = value.changes;
+            if (tr.docChanged) changes = changes ? changes.composeDesc(tr.changes) : tr.changes.desc;
+            if (!now) {
+                const ranges = tr.docChanged ? value.ranges.map(tr.changes) : value.ranges;
+                return {tree: value.tree, changes, ranges, dirty: true, source: false};
+            }
             let tree = value.tree;
-            if (!tree || tr.docChanged) {
+            if (!tree || changes) {
                 const edits = [];
-                tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => edits.push({fromA, toA, fromB, toB}));
+                changes?.iterChangedRanges((fromA, toA, fromB, toB) => edits.push({fromA, toA, fromB, toB}));
                 const fragments = tree ? TreeFragment.applyChanges(TreeFragment.addTree(tree), edits) : [];
                 tree = markdown.parse(tr.newDoc.toString(), fragments);
             }
-            return {tree, source, ranges: decorate(tree, tr.state, render)};
+            return {tree, source: false, ranges: decorate(tree, tr.state, render)};
         },
         provide: field => EditorView.decorations.from(field, v => v.ranges)
+    });
+}
+
+export function schedulePreview(field) {
+    return ViewPlugin.fromClass(class {
+        constructor(view) {
+            this.view = view;
+            this.clock = view.dom.ownerDocument.defaultView;
+            this.start = () => {
+                this.composing = true;
+                this.clock.clearTimeout(this.timer);
+            };
+            this.end = () => {
+                this.composing = false;
+                this.schedule(0);
+            };
+            view.contentDOM.addEventListener('compositionstart', this.start, true);
+            view.contentDOM.addEventListener('compositionend', this.end, true);
+        }
+        schedule(delay) {
+            this.clock.clearTimeout(this.timer);
+            if (this.composing) return;
+            this.timer = this.clock.setTimeout(() => {
+                if (!this.composing && this.view.state.field(field, false)?.dirty) {
+                    this.view.dispatch({effects: refresh.of(null)});
+                }
+            }, delay);
+        }
+        update(update) {
+            if ((!update.docChanged && !update.selectionSet) || !update.state.field(field).dirty) return;
+            // Delimiters, line breaks and navigation should reveal the result promptly.
+            let delay = update.docChanged ? 65 : 0;
+            update.changes.iterChanges((a,b,c,d,text) => {
+                if (text.lines > 1 || (text.length <= 4 && /[$#`]/.test(text.toString()))) delay = 0;
+            });
+            this.schedule(delay);
+        }
+        destroy() {
+            this.clock.clearTimeout(this.timer);
+            this.view.contentDOM.removeEventListener('compositionstart', this.start, true);
+            this.view.contentDOM.removeEventListener('compositionend', this.end, true);
+        }
     });
 }

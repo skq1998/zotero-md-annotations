@@ -242,7 +242,7 @@ function renderPool(win, slots, compile, limit, wake) {
         for (const consumer of task.consumers) {
             ready.add({ ...consumer, value, error });
         }
-        wake();
+        wake(task.interactive);
     }
     function pump() {
         if (disposed) return;
@@ -264,15 +264,17 @@ function renderPool(win, slots, compile, limit, wake) {
         }
     }
     return {
-        submit(source, priority, apply) {
+        submit(source, priority, apply, interactive = false) {
             if (disposed) return;
             const value = cache.get(source);
             if (value !== undefined) ready.add({ priority, apply, value });
             else {
                 if (!tasks.has(source)) tasks.set(source, { source, consumers: new Set() });
-                tasks.get(source).consumers.add({ priority, apply });
+                const task = tasks.get(source);
+                task.interactive ||= interactive;
+                task.consumers.add({ priority, apply });
             }
-            wake();
+            wake(interactive);
         },
         pump,
         paint(priority, deadline) {
@@ -739,20 +741,15 @@ var ZoteroMarkdownAnnotations = {
                                 if (view) fitFormulaPopup(view);
                             };
                             img.src = url;
-                        });
+                        }, explicit);
                     }
-                });
+                }, explicit);
             }
             // Only a mounted editor holds a view. The document owns its CodeMirror sandbox.
             const live = new Map();
-            const suite = {};
-            const snippetKey = 'extensions.zotero.mdAnnotations.rules.';
-            let reloadSnippets = true;
-            const onRulesChanged = () => { reloadSnippets = true; };
-            Services.prefs.addObserver(snippetKey, onRulesChanged);
             // Zotero's reader handles Backspace/Delete in window capture, before
             // CodeMirror's DOM listeners. Dispatch to CM exactly once, even on an
-            // empty line, independently of the snippet preference.
+            // empty line. Leave composition keystrokes to the input method.
             function protectDelete(event) {
                 if (event.key !== 'Backspace' && event.key !== 'Delete') return;
                 const target = event.originalTarget || event.target;
@@ -764,24 +761,6 @@ var ZoteroMarkdownAnnotations = {
                     if (host.contains(target)) {
                         editor.deleteKey(event);
                         break;
-                    }
-                }
-            }
-            function onSnippet(event) {
-                if (!live.size || !event.target.closest?.('.md-cm') ||
-                    !Services.prefs.getBoolPref('extensions.zotero.mdAnnotations.latexSuite', true)) return;
-                if (!suite.LatexSuite) Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', suite);
-                if (reloadSnippets) {
-                    reloadSnippets = false;
-                    const read = type => Services.prefs.getStringPref(snippetKey + type, suite.LatexSuite.builtins[type]);
-                    try { suite.LatexSuite.configure(read('latex'), read('typst')); }
-                    catch (e) { logToFile('Snippet configuration: ' + e.message); }
-                }
-                for (const {host, editor} of live.values()) {
-                    if (host.contains(event.target) && editor.handle(event, suite.LatexSuite)) {
-                        event.preventDefault();
-                        event.stopImmediatePropagation();
-                        return;
                     }
                 }
             }
@@ -861,6 +840,7 @@ var ZoteroMarkdownAnnotations = {
                     }
                     const editor = state.cm.mount(host, initial, schedule.changed, (element, text) =>
                         renderInto(element, text, element, true));
+                    schedule.watch(host);
                     const flush = schedule.flush;
                     const onKey = e => {
                         if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.isComposing ||
@@ -871,12 +851,16 @@ var ZoteroMarkdownAnnotations = {
                     };
                     bar?.appendChild(label);
                     host.addEventListener('focusout', e => {
-                        if (!host.contains(e.relatedTarget) && !bar?.contains(e.relatedTarget)) flush();
+                        if (!host.contains(e.relatedTarget) && !bar?.contains(e.relatedTarget)) schedule.auto();
                     });
-                    frame.addEventListener('blur', flush);
+                    frame.addEventListener('blur', schedule.auto);
                     frame.addEventListener('keydown', onKey, true);
-                    live.set(node, {host, editor, id, reader, flush, get dirty() { return dirty; }, finish() {
-                        frame.removeEventListener('blur', flush);
+                    live.set(node, {host, editor, id, reader, flush, keepEditor() {
+                        // Compare with the reader model, not its re-serialized HTML.
+                        return dirty || schedule.composing() || host.contains(doc.activeElement) ||
+                            ui.sameComment(manager._getAnnotationByID(id)?.comment, last);
+                    }, finish() {
+                        frame.removeEventListener('blur', schedule.auto);
                         frame.removeEventListener('keydown', onKey, true);
                         label.remove();
                         if (!flush()) {
@@ -958,7 +942,7 @@ var ZoteroMarkdownAnnotations = {
             }
             let disposed = false;
             let syncing = Boolean(Zotero.Sync.Runner.syncInProgress);
-            let frameId = null;
+            let frameId = null, fastTimer = null;
             function priorityFor(node, explicit = false) {
                 const doc = node.ownerDocument;
                 const state = documents.get(doc);
@@ -971,8 +955,18 @@ var ZoteroMarkdownAnnotations = {
                 if (!visible.has(node) || syncing || state.scrolling) return Infinity;
                 return 1;
             }
-            function wake() {
-                if (!disposed && frameId === null) frameId = win.requestAnimationFrame(flush);
+            function wake(interactive = false) {
+                if (disposed || fastTimer !== null) return;
+                // The PDF window may be in the background while a detached
+                // editor is focused. Do not wait for two PDF animation frames.
+                if (interactive === true) {
+                    if (frameId !== null) win.cancelAnimationFrame(frameId);
+                    frameId = null;
+                    fastTimer = win.setTimeout(() => {
+                        fastTimer = null;
+                        if (!disposed) flush();
+                    }, 0);
+                } else if (frameId === null) frameId = win.requestAnimationFrame(flush);
             }
             // A narrow split can leave Zotero's own menu outside the pane when
             // returning to native text. Preserve the reader's transform and shift only overflow.
@@ -1177,7 +1171,6 @@ var ZoteroMarkdownAnnotations = {
                 }
                 doc.addEventListener('focusout', onBlur);
                 frame.addEventListener('keydown', protectDelete, true);
-                frame.addEventListener('keydown', onSnippet, true);
                 const state = { sources, intersection, tab, scrolling: false, popups: new Map() };
                 doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
                 doc.addEventListener('visibilitychange', wake);
@@ -1228,7 +1221,6 @@ var ZoteroMarkdownAnnotations = {
                     doc.removeEventListener('visibilitychange', wake);
                     doc.removeEventListener('focusout', onBlur);
                     frame.removeEventListener('keydown', protectDelete, true);
-                    frame.removeEventListener('keydown', onSnippet, true);
                     for (const detach of state.popups.values()) detach();
                     intersection.disconnect();
                     resize.disconnect();
@@ -1295,21 +1287,11 @@ var ZoteroMarkdownAnnotations = {
                         const editor = cm.mount(host, initial, onChange, (element, text) =>
                             renderInto(element, text, element, true), plain);
                         live.set(host, {host, editor});
-                        const snippets = event => {
-                            if (!plain) onSnippet(event);
-                        };
-                        frame.addEventListener('keydown', snippets, true);
                         frame.addEventListener('unload', () => {
                             live.delete(host);
                             editor.destroy();
                         }, {once: true});
-                        return {
-                            ...editor,
-                            setMarkdown(enabled) {
-                                editor.setMarkdown(enabled);
-                                plain = !enabled;
-                            }
-                        };
+                        return editor;
                     },
                     ready: closePopup,
                     release: () => { if (notes.get(id) === child) notes.delete(id); }
@@ -1499,8 +1481,7 @@ var ZoteroMarkdownAnnotations = {
                         let currentAnnoId = node.id || '';
                         let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
                         const active = live.get(node);
-                        if (active && !idChanged && active.id === node.id &&
-                            (active.dirty || active.editor.text().trim() === getNodeRawText(node).trim())) return;
+                        if (active && !idChanged && active.id === node.id && active.keepEditor()) return;
                         let rawHTML = node.innerHTML || '';
 
                         // Fast O(1) bail-out: if annotation ID and innerHTML haven't changed, skip all DOM parsing!
@@ -1851,7 +1832,6 @@ var ZoteroMarkdownAnnotations = {
                 titleViews.clear();
                 for (const child of notes.values()) if (!Cu.isDeadWrapper(child)) child.close();
                 notes.clear();
-                Services.prefs.removeObserver(snippetKey, onRulesChanged);
                 Zotero.Notifier.unregisterObserver(listener);
                 markdown.dispose();
                 typst.dispose();
@@ -1859,6 +1839,7 @@ var ZoteroMarkdownAnnotations = {
                 win.removeEventListener('DOMContentLoaded', onLoad, true);
                 for (const { unload } of documents.values()) unload();
                 if (frameId !== null) win.cancelAnimationFrame(frameId);
+                if (fastTimer !== null) win.clearTimeout(fastTimer);
                 pending.clear();
             } });
         } catch (e) {
@@ -1872,11 +1853,6 @@ function uninstall(data, reason) {}
 function startup(data, reason) {
     ZoteroMarkdownAnnotations.rootURI = data.rootURI;
     mountTypst(data.rootURI);
-    Zotero.PreferencePanes.register({
-        pluginID: ZoteroMarkdownAnnotations.id, id: 'md-annotation-snippets',
-        label: 'Markdown 批注', src: 'lib/snippets/preferences.xhtml',
-        scripts: ['lib/latex-suite.js', 'lib/snippets/preferences.js']
-    }).catch(e => logToFile('Preferences: ' + e.message));
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });
     }
