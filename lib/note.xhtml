@@ -11,7 +11,8 @@
     button { font: inherit; padding: 4px 10px; cursor: pointer; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: Canvas; color: inherit; }
     button:hover:enabled { color: AccentColorText; background: AccentColor; }
     button:disabled { opacity: .45; cursor: default; }
-    #mode, #status { margin-inline-start: auto; }
+    #markdown, #status { margin-inline-start: auto; }
+    #markdown[aria-pressed="true"] { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
     main { flex: 1; min-height: 0; padding: 0 6px; }
     footer { border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 12px; }
     #tags { color: LinkText; }
@@ -22,6 +23,7 @@
   <header>
     <button id="locate" title="定位到 PDF 中的批注">定位批注</button>
     <button id="back" disabled="disabled">↩ 返回阅读位置</button>
+    <button id="markdown" aria-pressed="false">MD</button>
     <button id="mode">仅源码</button>
   </header>
   <main class="md-cm" id="editor"></main>

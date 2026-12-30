@@ -36,12 +36,12 @@ async function run() {
         Services: {prefs: {getStringPref: () => preference, setStringPref: (_, value) => preference = value}},
         Zotero: {
             Reader: {_readers: [reader], getByTabID: () => active, open: (id, loc) => calls.push([id, loc])},
-            Items: {getByLibraryAndKey: () => ({annotationComment: persisted, hasTag: () => true, hasChanged: () => false})},
+            Items: {getByLibraryAndKey: () => ({annotationComment: persisted, hasTag: name => annotation.tags.some(t => t.name === name), hasChanged: () => false})},
             Promise: {delay: async () => {}}, logError: error => errors.push(error)
         }
     };
     const child = {
-        document: {getElementById: id => controls[id] ||= {classList: {toggle() {}}}},
+        document: {getElementById: id => controls[id] ||= {setAttribute(name, value) { this[name] = value; }, classList: {toggle() {}}}},
         addEventListener(name, listener) {
             listeners[name] = listener;
             if (name === 'close') close = listener;
@@ -55,7 +55,8 @@ async function run() {
         assert.equal(plain, !annotation.tags.some(tag => tag.name === '#md'));
         text = initial;
         edit = value => { text = value; changed(); };
-        return {focus() {}, text: () => text};
+        return {focus() {}, text: () => text, setSource() {},
+            setMarkdown(enabled) { plain = !enabled; controls.plain = plain; }};
     }};
     for (const script of ['annotation-ui.js', 'note-window.js']) {
         vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', script), 'utf8'), context);
@@ -151,6 +152,28 @@ async function run() {
         assert.equal(text, '手动保存');
         listeners.unload();
     }
+    annotation.tags = [{name: 'keep'}];
+    context.setup(child, reader, 'A', hooks);
+    assert.equal(controls.markdown['aria-pressed'], 'false');
+    edit('草稿 $x$');
+    annotation.tags.push({name: 'later'});
+    const beforeToggle = writes;
+    controls.markdown.onclick();
+    assert.equal(writes, beforeToggle + 1);
+    assert.equal(persisted, '草稿 $x$');
+    assert.equal(controls.plain, false);
+    assert.equal(controls.mode.hidden, false);
+    assert.equal(controls.markdown['aria-pressed'], 'true');
+    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md', '#md-note']);
+    controls.mode.onclick();
+    controls.markdown.onclick();
+    assert.equal(controls.mode.hidden, true);
+    assert.equal(controls.plain, true);
+    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md-note']);
+    controls.markdown.onclick();
+    assert.equal(controls.mode.textContent, '仅源码');
+    assert.equal(timers.size, 0);
+    listeners.unload();
     annotation.type = 'highlight';
     annotation.text = 'original quote';
     annotation.tags = [{name: '#md'}];
@@ -161,6 +184,14 @@ async function run() {
     assert.equal(persisted, '**comment**');
     assert.equal(annotation.text, 'original quote');
     assert.deepEqual(annotation.tags, [{name: '#md'}]);
+    controls.markdown.onclick();
+    controls.markdown.onclick();
+    assert.deepEqual(annotation.tags.map(t => t.name), ['#md']);
+    annotation.comment = 'external';
+    controls.markdown.onclick();
+    assert.equal(controls.markdown['aria-pressed'], 'true');
+    assert.equal(annotation.comment, 'external');
+    assert.equal(errors.length, 2);
     annotation.readOnly = true;
     assert.throws(() => context.setup(child, reader, 'A', hooks), /Annotation unavailable/);
     console.log('Note tags, return destination, geometry, autosave, shortcuts, close, conflict and type checks passed');

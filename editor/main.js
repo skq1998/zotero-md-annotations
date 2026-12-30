@@ -1,4 +1,4 @@
-import {EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
+import {Compartment, EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
 import {EditorView, keymap, runScopeHandlers} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {preview, sourceMode} from './preview.js';
@@ -52,29 +52,37 @@ function snippetKey(view, event, suite) {
 }
 
 export function mount(parent, source, onChange, render, plain = false) {
-    const field = plain ? null : preview(render);
+    const field = preview(render);
+    const language = new Compartment();
+    const extensions = enabled => [
+        ...(enabled ? [stops, field] : []),
+        EditorView.contentAttributes.of({'aria-label': enabled ? 'Markdown 批注' : '批注', spellcheck: 'false'})
+    ];
     const view = new EditorView({
         parent, doc: source,
         extensions: [
             history(), keymap.of([...historyKeymap, ...defaultKeymap]),
-            EditorView.lineWrapping, ...(plain ? [] : [stops, field]),
-            EditorView.contentAttributes.of({'aria-label': plain ? '批注' : 'Markdown 批注', spellcheck: 'false'}),
+            EditorView.lineWrapping, language.of(extensions(!plain)),
             EditorView.updateListener.of(update => {
                 if (update.docChanged) onChange();
             })
         ]
     });
     return {
+        setMarkdown(enabled) {
+            view.dispatch({effects: language.reconfigure(extensions(enabled)), scrollIntoView: true});
+            plain = !enabled;
+        },
         setSource(enabled) {
             view.dispatch({effects: sourceMode.of(enabled), scrollIntoView: true});
             view.focus();
         },
-        handle: (event, suite) => snippetKey(view, event, suite),
+        handle: (event, suite) => !plain && snippetKey(view, event, suite),
         deleteKey(event) {
             if (!view.composing) runScopeHandlers(view, event, 'editor');
         },
         focus(hint) {
-            if (field && hint) {
+            if (!plain && hint) {
                 let position = source.length;
                 if (hint.index >= 0) {
                     let index = 0;

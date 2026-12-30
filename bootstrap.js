@@ -1285,12 +1285,21 @@ var ZoteroMarkdownAnnotations = {
                         const editor = cm.mount(host, initial, onChange, (element, text) =>
                             renderInto(element, text, element, true), plain);
                         live.set(host, {host, editor});
-                        if (!plain) frame.addEventListener('keydown', onSnippet, true);
+                        const snippets = event => {
+                            if (!plain) onSnippet(event);
+                        };
+                        frame.addEventListener('keydown', snippets, true);
                         frame.addEventListener('unload', () => {
                             live.delete(host);
                             editor.destroy();
                         }, {once: true});
-                        return editor;
+                        return {
+                            ...editor,
+                            setMarkdown(enabled) {
+                                editor.setMarkdown(enabled);
+                                plain = !enabled;
+                            }
+                        };
                     },
                     ready: closePopup,
                     release: () => { if (notes.get(id) === child) notes.delete(id); }
