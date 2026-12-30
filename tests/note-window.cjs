@@ -45,8 +45,9 @@ async function run() {
         }
     };
     const child = {
+        ResizeObserver: class { observe() {} },
         focus() { raised++; },
-        document: {getElementById: id => controls[id] ||= {style: {}, addEventListener() {}, setAttribute(name, value) { this[name] = value; }, classList: {toggle() {}}}},
+        document: {createElementNS: () => ({}), getElementById: id => controls[id] ||= {style: {}, querySelector() {}, replaceChildren(child) { this.child = child; }, addEventListener() {}, setAttribute(name, value) { this[name] = value; }, classList: {toggle() {}}}},
         addEventListener(name, listener) {
             listeners[name] = listener;
             if (name === 'close') close = listener;
@@ -56,7 +57,8 @@ async function run() {
         close: () => closed = true,
         windowState: 0, STATE_NORMAL: 0, innerWidth: 550, innerHeight: 470, screenX: 10, screenY: 40
     };
-    const hooks = {ready() {}, mount(doc, host, initial, changed, plain, probe, showNumbers) {
+    const quotes = [];
+    const hooks = {ready() {}, renderQuote(element, source) { quotes.push(source); }, mount(doc, host, initial, changed, plain, probe, showNumbers) {
         controls.numbered = showNumbers;
         assert.equal(plain, !annotation.tags.some(tag => tag.name === '#md'));
         text = initial;
@@ -233,7 +235,18 @@ async function run() {
     annotation.text = 'original <i>quote</i>';
     annotation.color = '#5fb236';
     context.setup(child, reader, 'A', hooks);
-    assert.equal(controls.quote.textContent, 'original quote');
+    assert.equal(controls.quote.child.textContent, 'original quote');
+    assert.equal(quotes.length, 0);
+    annotation.text = 'energy $E=mc^2$';
+    listeners.focus();
+    listeners.focus();
+    assert.deepEqual(quotes, ['energy $E=mc^2$']);
+    // Turning Markdown off and on again renders the unchanged text once more.
+    controls.markdown.onclick();
+    assert.equal(controls.quote.child.textContent, 'energy $E=mc^2$');
+    assert.equal(quotes.length, 1);
+    controls.markdown.onclick();
+    assert.equal(quotes.length, 2);
     assert.equal(controls.quote.hidden, false);
     assert.equal(controls.accent.style.backgroundColor, '#5fb236');
     annotation.text = 'original quote';

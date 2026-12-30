@@ -15,8 +15,12 @@
     .icon { padding: 4px 7px; display: inline-flex; align-items: center; border-color: transparent; background: transparent; }
     svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
     #accent { height: 3px; flex: none; }
-    #quote { margin: 10px max(14px, calc((100% - 758px) / 2)) 4px; padding-inline-start: 10px; border-inline-start: 3px solid; max-height: 4.5em; overflow: auto;
-      line-height: 1.5; font-size: 13px; color: color-mix(in srgb, CanvasText 66%, Canvas); user-select: text; overflow-wrap: anywhere; }
+    /* The number column continues, empty, beside the highlighted text. */
+    #quote { display: flex; margin: 0 6px; line-height: 1.5; font-size: 13px; user-select: text; }
+    #quote::before { content: ""; flex: none; width: var(--gutter, 0); background: color-mix(in srgb, CanvasText 4%, Canvas); }
+    #quote:not([style*="--gutter"])::before { display: none; }
+    #quote > .md-quote { flex: 1; min-width: 0; box-sizing: border-box; max-width: 747px; max-height: min(9em, 30vh); margin-top: 10px; padding-inline-start: 7px;
+      border-inline-start: 3px solid; border-color: inherit; color: color-mix(in srgb, CanvasText 66%, Canvas); }
     #quote[hidden] { display: none; }
     @media (max-width: 430px) {
       header { gap: 2px; padding-inline: 4px; }
@@ -37,10 +41,9 @@
     #menu button { display: block; width: 100%; text-align: start; white-space: nowrap; border-color: transparent; }
     #menu button[hidden] { display: none; }
     main { contain: layout; flex: 1; min-height: 0; padding: 0 6px; }
-    /* Keep long lines readable while the scrollbar stays at the window edge. */
-    #editor .cm-scroller { padding-inline: max(0px, calc((100% - 770px) / 2)); }
-    #editor .cm-editor .cm-gutters.cm-gutters-before { background: transparent; border-right-color: transparent; }
-    #editor .cm-editor .cm-gutters .cm-activeLineGutter { color: var(--accent); background: transparent; box-shadow: none; }
+    /* Line numbers stay at the window edge. Limit only the length of text lines,
+       with padding so that clicks beside the text still reach the editor. */
+    #editor .cm-content { padding-inline-end: max(12px, calc(100% - 770px)); }
     footer { padding-block: 4px; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 12px; }
     #closeWarning:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; }
     #discard { color: light-dark(#af200c, #ff9587); }

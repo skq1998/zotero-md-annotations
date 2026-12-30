@@ -325,6 +325,21 @@ var ZoteroMarkdownAnnotations = {
                     --md-link: light-dark(#2f62d0, #8ab0ff);
                     --md-rule: color-mix(in srgb, currentColor 15%, transparent);
                 }
+                /* The user edits the highlighted text in Zotero's own field. Show the rendered
+                   copy only while that field is not editable. */
+                .text .content[contenteditable="false"]:has(~ .md-quote), .text .content[contenteditable="true"] ~ .md-quote,
+                .md-quote-source { display: none !important; }
+                .my-markdown-rendered-view.md-quote {
+                    padding: 0; min-height: 0; font: inherit; color: inherit; cursor: inherit;
+                    resize: none !important; overflow-wrap: anywhere;
+                }
+                /* Zotero's own field reserves this space for the colored bar. */
+                .text .my-markdown-rendered-view.md-quote { padding: 3px 8px 3px 16px; }
+                annotation-row .my-markdown-rendered-view.md-quote { padding: 0 !important; }
+                /* Typst images are black. Match Zotero's gray quote text. */
+                :is(.text, .quote, #quote) .md-quote .md-typst img { opacity: 0.55; }
+                .my-markdown-rendered-view.md-quote > :first-child { margin-top: 0; }
+                .my-markdown-rendered-view.md-quote > :last-child { margin-bottom: 0; }
                 .md-tools { --md-link: light-dark(#2f62d0, #8ab0ff); }
                 .my-markdown-rendered-view { 
                     padding: 8px; 
@@ -709,6 +724,53 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
 
+            const quoteSelector = '.preview .text .content[contenteditable]';
+            function quoteView(doc, source) {
+                const view = createHTML(doc, 'div');
+                view.className = 'my-markdown-rendered-view md-quote';
+                view.dataset.source = source;
+                return view;
+            }
+            function renderQuote(node) {
+                const old = node.parentNode.querySelector(':scope > .md-quote');
+                // Leave the old copy hidden by CSS until editing ends.
+                if (node.getAttribute('contenteditable') === 'true') return;
+                const doc = node.ownerDocument;
+                const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc);
+                const annotation = reader?._internalReader?._annotationManager?._getAnnotationByID(node.id);
+                const enabled = annotation && Array.from(annotation.tags || []).some(tag => tag.name === markdownTag);
+                const source = enabled ? ui.quoteMarkdown(annotation.text) : '';
+                if (old?.dataset.source === source) return;
+                old?.remove();
+                revisions.delete(node);
+                if (!source) return;
+                const view = quoteView(doc, source);
+                view.title = tr('双击可修改原文，公式写成 $…$');
+                node.parentNode.appendChild(view);
+                renderInto(view, source, node);
+            }
+            function renderRowQuote(row, doc) {
+                const quote = row.querySelector('.quote');
+                if (!quote) return;
+                const annotation = row.annotation;
+                const old = quote.querySelector(':scope > .md-quote');
+                const source = annotation?.hasTag?.(markdownTag) ? ui.quoteMarkdown(annotation.annotationText) : '';
+                if (old?.dataset.source === source || (!old && !source)) return;
+                revisions.delete(quote);
+                old?.remove();
+                let original = quote.querySelector(':scope > .md-quote-source');
+                if (!source) return original?.replaceWith(...original.childNodes);
+                if (!original) {
+                    original = createHTML(doc, 'span');
+                    original.className = 'md-quote-source';
+                    original.append(...quote.childNodes);
+                    quote.appendChild(original);
+                }
+                const view = quoteView(doc, source);
+                quote.appendChild(view);
+                renderInto(view, source, quote);
+            }
+
             function getNodeRawText(node) {
                 if (!node) return '';
                 if (node.value !== undefined) return node.value;
@@ -994,6 +1056,8 @@ var ZoteroMarkdownAnnotations = {
             let frameId = null, fastTimer = null;
             function priorityFor(node, explicit = false) {
                 const doc = node.ownerDocument;
+                // A library card is observed as a whole, including its quote.
+                if (doc === win.document && node.classList.contains('quote')) node = node.closest(rowSelector) || node;
                 const state = documents.get(doc);
                 if (!state && explicit && !disposed && node.isConnected && notes.size) {
                     for (const child of notes.values()) if (!Cu.isDeadWrapper(child) && !child.closed && child.document === doc) return 0;
@@ -1156,14 +1220,14 @@ var ZoteroMarkdownAnnotations = {
             function discover(root) {
                 if (!root?.isConnected || root.closest(own)) return;
                 const main = root.ownerDocument === win.document;
-                const selector = main ? editorSelector + ', ' + rowSelector + ', iframe, browser' : editorSelector;
+                const selector = main ? editorSelector + ', ' + rowSelector + ', iframe, browser' : editorSelector + ', ' + quoteSelector;
                 const visit = element => {
                     if (element.closest(own)) return;
                     if (main && element.matches('iframe, browser')) {
                         attachReader(element);
                     } else if (main && element.matches(rowSelector)) {
                         attachTitles();
-                        if (element.querySelector('.comment')) enqueue(element);
+                        if (element.querySelector('.comment, .quote')) enqueue(element);
                     } else if (!element.closest('annotation-row')) {
                         enqueue(element);
                     }
@@ -1251,9 +1315,11 @@ var ZoteroMarkdownAnnotations = {
                             const card = el.closest('.annotation-popup, .preview');
                             const source = card?.querySelector(editorSelector);
                             if (source && !source.closest(own)) enqueue(source);
+                            const quote = card?.querySelector('.text .content[contenteditable]');
+                            if (quote) enqueue(quote);
                         }
                         const row = main && el.closest(rowSelector);
-                        const editor = row || el.closest(editorSelector);
+                        const editor = row || el.closest(editorSelector) || (!main && el.closest(quoteSelector));
                         if (editor) {
                             if (editor !== doc.activeElement || record.attributeName === 'id') enqueue(editor);
                             continue;
@@ -1338,7 +1404,7 @@ var ZoteroMarkdownAnnotations = {
                     closePopup();
                     return;
                 }
-                const api = {Zotero, Services, Cu, Cc, Ci, IOUtils, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment};
+                const api = {Zotero, Services, Cu, Cc, Ci, IOUtils, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment, quoteMarkdown: ui.quoteMarkdown};
                 Services.scriptloader.loadSubScript(rootURI + 'lib/strings.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/diagnostics.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
@@ -1360,6 +1426,7 @@ var ZoteroMarkdownAnnotations = {
                         }, {once: true});
                         return editor;
                     },
+                    renderQuote: (element, source) => renderInto(element, source, element, true),
                     ready: closePopup,
                     release: () => { if (notes.get(id) === child) notes.delete(id); }
                 });
@@ -1529,6 +1596,9 @@ var ZoteroMarkdownAnnotations = {
                         if (doc === win.document && node.matches(rowSelector)) {
                             const comment = node.querySelector('.comment');
                             if (comment) renderSidebarRow(comment, node, doc);
+                            renderRowQuote(node, doc);
+                        } else if (node.matches(quoteSelector)) {
+                            renderQuote(node);
                         } else {
                             processEditor(node, popups.has(node));
                         }
@@ -1990,6 +2060,7 @@ function cleanDocument(doc) {
         e._mdPopupContainer?.classList.remove('md-auto-popup');
         e.remove();
     });
+    doc.querySelectorAll('.md-quote-source').forEach(e => e.replaceWith(...e.childNodes));
     doc.querySelectorAll('.md-tools').forEach(e => e.remove());
     doc.querySelectorAll('[data-md-rendered="true"]').forEach(e => {
         if (e._mdResizeObserver) {
