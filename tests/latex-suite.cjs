@@ -71,3 +71,29 @@ for (const invalid of ['re:(a+)+ x','re:[ x','re:(a) [[1]]','re:(.*) x','re:(a|b
 }
 configure();
 console.log('Subscripts, fraction boundaries, selection, accents and regex captures passed');
+
+// Protect prose and comments, including scopes that continue across lines.
+for (const prefix of [
+    '$$ \n\\text{first\n @', '$$ x % @', '$\\text {nested {a} @',
+    '$\\text{a \\} @', '$\\operatorname*{f@', '$\\url{https://e.test/@',
+    '\x60typst: "fixed @', '~~~typst\n$ /* @', '~~~typst\n$ /*\nx @',
+    '~~~typst\n$ /* /* a */ @', '~~~typst\n$ "x\n @', '~~~typst\n$ // @',
+    '~~~typst\n$ \x60alpha @', '~~~typst\n#import "@preview/foo:0.1.0": @',
+    '~~~typst\n#let foo = "$" \n@', '~~~js\n$ @', '    $ @',
+    '~~~typst\n$ \\$ "a \\"b @'
+]) assert.equal(match(prefix, 'a'), undefined, prefix);
+for (const prefix of ['$$\nx^{1 + \ny', '$$ x ^ {1 + y', '$\\mbox{a y']) {
+    assert.equal(match(prefix, '/'), undefined, prefix);
+}
+for (const prefix of [
+    '$$\\text{first\n{a} done} @', '$$a % comment @\n@', '$x\\% @', '$x$ $y@'
+]) assert.equal(match(prefix, 'a').text, '\\alpha ', prefix);
+for (const prefix of [
+    '~~~typst\n$ /* $ */ @', '~~~typst\n$ /* $ /* $ */\n */ @',
+    '~~~typst\n$ // $\n @', '~~~typst\n$ "x\n$" @', '\x60typst: "x" @',
+    '~~~typst\n$ \x60$x\x60 @'
+]) assert.equal(match(prefix, 'a').text, 'alpha ', prefix);
+for (const prefix of ['~~~~js\n~~~\nfoo m', '    m', '> ~~~md\n$ x $\nm', '\x60\x60x \x60 m'])
+    assert.equal(match(prefix, 'k'), undefined, prefix);
+assert.equal(match('~~~~js\n~~~~\nfoo m', 'k').text, '$$');
+console.log('Multiline TeX groups, escaped braces, Markdown fences, Typst comments, strings and raw text passed');
