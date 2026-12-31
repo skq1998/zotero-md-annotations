@@ -489,7 +489,7 @@ var ZoteroMarkdownAnnotations = {
                 }
                 .annotation-popup .editor .md-cm.content.text {
                     color: inherit;
-                    position: static;
+                    position: relative;
                     padding: 0;
                     display: flex; flex-direction: column;
                     max-height: min(380px, var(--md-source-limit, 380px));
@@ -497,10 +497,24 @@ var ZoteroMarkdownAnnotations = {
                     min-height: min(72px, var(--md-source-limit, 72px));
                     max-width: 100%;
                     box-sizing: border-box;
-                    resize: both !important;
+                    resize: none !important;
                     overflow: hidden;
                     cursor: text;
                     user-select: text;
+                }
+                .md-cm > .md-grip {
+                    position: absolute; bottom: 0; right: 0; width: 16px; height: 16px;
+                    z-index: 5; cursor: nwse-resize; touch-action: none; user-select: none;
+                }
+                .md-cm > .md-grip::before {
+                    content: ""; position: absolute; inset: 4px 0 0 4px;
+                    background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px);
+                    clip-path: polygon(100% 0, 100% 100%, 0 100%); opacity: .55;
+                }
+                .md-cm > .md-grip:hover { opacity: 1; }
+                .annotation-popup:is(.page-popup-top-center, .page-popup-bottom-center):has(.md-cm)::before,
+                .annotation-popup:is(.page-popup-top-center, .page-popup-bottom-center):has(.md-cm)::after {
+                    left: var(--md-arrow-x, 50%) !important;
                 }
                 .annotation-popup .editor .md-cm .cm-editor { height: auto; flex: 1 1 auto; min-height: 0; }
                 /* A height set with the resize grip may use all the available space. */
@@ -1069,6 +1083,7 @@ var ZoteroMarkdownAnnotations = {
                     fitSource(node);
                     const popup = host.closest('.annotation-popup');
                     if (popup) {
+                        installPopupGrip(host, popup);
                         let placed = popup.style.transform;
                         const moved = new frame.MutationObserver(() => {
                             if (placed === popup.style.transform) return;
@@ -1090,6 +1105,40 @@ var ZoteroMarkdownAnnotations = {
                     node.style.display = '';
                     node.focus();
                 }
+            }
+            function installPopupGrip(host, popup) {
+                const grip = createHTML(host.ownerDocument, 'div');
+                grip.className = 'md-grip';
+                host.append(grip);
+                let drag;
+                grip.addEventListener('pointerdown', e => {
+                    if (e.button !== 0 || drag) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    grip.setPointerCapture(e.pointerId);
+                    const rect = popup.getBoundingClientRect();
+                    const pane = popup.parentElement.getBoundingClientRect();
+                    const arrow = parseFloat(popup.style.getPropertyValue('--md-arrow-x')) || rect.width / 2;
+                    drag = {id: e.pointerId, x: e.clientX, y: e.clientY, width: rect.width,
+                        height: host.offsetHeight, maxWidth: pane.width - 20,
+                        pinnedWidth: Math.max(0, rect.width - 2 * arrow),
+                        leftSpace: Math.max(0, rect.left - pane.left - 10)};
+                });
+                grip.addEventListener('pointermove', e => {
+                    if (drag?.id !== e.pointerId) return;
+                    e.stopPropagation();
+                    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+                    // A centered popup expands on both sides until it hits the pane edge.
+                    const extra = popup.matches('.page-popup-top-center, .page-popup-bottom-center')
+                        ? Math.min(dx + drag.pinnedWidth, drag.leftSpace) : 0;
+                    if (dx || host.style.width) host.style.width =
+                        Math.max(200, Math.min(drag.maxWidth, drag.width + dx + extra)) + 'px';
+                    if (dy || host.style.height) host.style.height =
+                        Math.max(72, Math.min(parseFloat(host.style.getPropertyValue('--md-source-limit')) || 380,
+                            drag.height + dy)) + 'px';
+                });
+                grip.addEventListener('lostpointercapture', () => { drag = null; });
+                grip.addEventListener('click', e => e.stopPropagation());
             }
             function fitSource(node) {
                 const popup = node._mdPopupContainer;
@@ -1193,9 +1242,15 @@ var ZoteroMarkdownAnnotations = {
                 const frame = pane.getBoundingClientRect(), box = popup.getBoundingClientRect();
                 // Zotero places a popup once. One above its annotation then has to grow upwards.
                 const {transform} = popup.style;
-                if (popup._mdPlaced?.transform !== transform) popup._mdPlaced = {transform, height: box.height};
+                if (popup._mdPlaced?.transform !== transform) popup._mdPlaced = {transform, height: box.height, width: box.width};
                 const lift = popup.matches('.page-popup-top-center') ? popup._mdPlaced.height - box.height : 0;
-                const dx = Math.max(frame.left + 10 - box.left, Math.min(0, frame.right - box.right - 10));
+                const centered = popup.matches('.page-popup-top-center, .page-popup-bottom-center') &&
+                    popup.querySelector('.md-cm');
+                const shift = centered ? (popup._mdPlaced.width - box.width) / 2 : 0;
+                const dx = Math.max(frame.left + 10 - box.left, Math.min(shift, frame.right - box.right - 10));
+                if (centered) popup.style.setProperty('--md-arrow-x',
+                    Math.max(14, Math.min(box.width - 14, popup._mdPlaced.width / 2 - dx)) + 'px');
+                else popup.style.removeProperty('--md-arrow-x');
                 const dy = Math.max(frame.top + 10 - box.top, Math.min(lift, frame.bottom - box.bottom - 10));
                 if (dx || dy) popup.style.setProperty('--md-visible-offset', dx + 'px ' + dy + 'px');
             }
@@ -1255,6 +1310,8 @@ var ZoteroMarkdownAnnotations = {
                     geometry.disconnect();
                     moved.disconnect();
                     popup.style.removeProperty('--md-visible-offset');
+                    popup.style.removeProperty('--md-arrow-x');
+                    delete popup._mdPlaced;
                     scrollTarget?.removeEventListener('scroll', close);
                     state.popups.delete(popup);
                 });
@@ -1882,6 +1939,8 @@ var ZoteroMarkdownAnnotations = {
                     // Its parent is the page area, which limits the height.
                     const popup = node.closest('.annotation-popup') || card;
                     node._mdPopupContainer = popup;
+                    // Capture Zotero's native anchor before applying the wider editor style.
+                    constrainPopup(popup);
                     node.classList.add('md-in-popup', 'md-source-editing');
                     documents.get(doc)?.resize.observe(popup.parentElement);
                     startLive(node);
