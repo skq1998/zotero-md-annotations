@@ -24,9 +24,9 @@ function init(doc = '', anchor = doc.length) {
     view.index = new ContextIndex();
     view.state = EditorState.create({doc, selection: {anchor}, extensions: [history(), completion(suite)]});
 }
-function insert(text) {
+function insert(text, userEvent = 'input.type') {
     const {state} = view, {from, to} = state.selection.main;
-    const def = () => state.update(state.replaceSelection(text), {userEvent: 'input.type'});
+    const def = () => state.update(state.replaceSelection(text), {userEvent});
     return state.facet(EditorView.inputHandler).some(f => f(view, from, to, text, def));
 }
 function tab() {
@@ -214,3 +214,47 @@ for (const [template, keys, result] of [
 }
 suite.configure();
 console.log('CM6 formula entry, linked placeholders, IME history, derivatives, nested sizing and Tabout passed');
+
+// Neither paste nor an IME update is a shortcut, even for one character.
+assert.deepEqual(completion(null), []);
+init('m');
+for (const event of ['input.paste','input.drop','input.type.compose.start','input.type.compose']) {
+    assert.equal(insert('k', event), false);
+}
+assert.equal(insert('mk'), false);
+view.composing = true;
+assert.equal(insert('k'), false);
+view.composing = false;
+assert.equal(cursor(), 'm|');
+init();
+type('mk@a');
+assert.equal(insert('x', 'input.paste'), false);
+assert.equal(cursor(), '$\\alpha|$');
+view.state = EditorState.create({doc: 'm', selection: {anchor: 1},
+    extensions: [EditorState.readOnly.of(true), completion(suite)]});
+assert.equal(insert('k'), false);
+console.log('Plain, read-only, paste, drop and composition guards passed');
+
+// Count scans instead of imposing a fragile wall-clock threshold in CI.
+// Typing on the last line must never rescan the document prefix. An edit
+// in an earlier line invalidates only the dependent tail, including fences.
+const advance = suite.advance;
+let scanned = 0;
+suite.advance = (...args) => { scanned++; return advance(...args); };
+const notes = '批注 $\\Omega$ and $t$.\n'.repeat(10000);
+init(notes + '正文\n$$\n');
+type('@a');
+assert.equal(scanned, 10002);
+assert.ok(cursor().endsWith('$$\n\\alpha |'));
+type('+a'.repeat(100));
+assert.equal(scanned, 10002);
+view.dispatch({changes: {from: notes.length, to: notes.length + 2, insert: '~~~js'}});
+type('+@a');
+assert.ok(cursor().endsWith('+@a|'));
+assert.equal(scanned, 10004);
+view.dispatch({changes: {from: notes.length, to: notes.length + 5, insert: '正文'}});
+type('+@a');
+assert.ok(cursor().endsWith('+\\alpha |'));
+assert.equal(scanned, 10006);
+suite.advance = advance;
+console.log('10,000-line document reuses lexical scope and invalidates only edited suffixes');
