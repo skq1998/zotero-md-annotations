@@ -86,7 +86,8 @@ const mirror = EditorState.transactionFilter.of(tr => {
 export class ContextIndex {
     lines = [null];
     through = 0;
-    update({docChanged, changes, startState}) {
+    update({docChanged, changes, startState, selectionSet}) {
+        if (docChanged || selectionSet) this.separateAt = undefined;
         if (!docChanged || !this.through) return;
         changes.iterChangedRanges(from => {
             if (from >= this.through) return;
@@ -171,7 +172,17 @@ export function completion(suite) {
         const {main} = view.state.selection;
         // Handle a single, committed character. Paste, undo, IME pre-edit and
         // changes elsewhere in the DOM must never be treated as shortcuts.
-        if (text.length !== 1 || from !== main.from || to !== main.to || !suite.accepts(text)) return false;
+        if (text.length !== 1 || from !== main.from || to !== main.to) return false;
+        // Keep a completed inline command tight against its closing dollar,
+        // but don't turn a following letter into part of the command name.
+        if (/^[A-Za-z]$/.test(text) && main.empty && view.plugin(contextIndex).separateAt === from) {
+            if (view.composing || view.compositionStarted || view.state.readOnly ||
+                view.state.selection.ranges.length !== 1 || insert?.().isUserEvent('input.type.compose')) return false;
+            view.dispatch({changes: {from, insert: ' ' + text}, selection: {anchor: from + 2},
+                scrollIntoView: true, userEvent: 'input.type'});
+            return true;
+        }
+        if (!suite.accepts(text)) return false;
         return complete(view, text, suite, insert);
     })];
 }
@@ -229,5 +240,6 @@ function complete(view, key, suite, insert) {
         spec.effects = placeholders.of(points);
     }
     view.dispatch(spec);
+    if (edit.separate) view.plugin(contextIndex).separateAt = caret;
     return true;
 }

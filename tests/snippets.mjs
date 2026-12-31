@@ -102,6 +102,19 @@ suite.configure();
 init('普通文本');
 type('mk@a','Tab','。');
 assert.equal(cursor(),'普通文本$\\alpha$。|');
+for (const [input, formula] of [
+    ['@ax','\\alpha x'], ['sinxy','\\sin xy'], ['@asr','\\alpha^{2}'],
+    ['@ghat','\\hat{\\gamma}'], ['@a@b','\\alpha\\beta'], ['x1hat','\\hat{x}_{1}'],
+    ['x_ihat','\\hat{x}_i'], ['xhatbar2vec','\\vec{\\bar{\\hat{x}}}_{2}']
+]) {
+    init();
+    type('mk',input,'Tab');
+    assert.equal(cursor(), '$' + formula + '$|', input);
+}
+init('前文\n$(a+b)$',5);
+view.dispatch({selection: {anchor: 5, head: 8}});
+type('/','2','Tab','Tab','Tab');
+assert.equal(cursor(), '前文\n$\\left(\\frac{a+b}{2}\\right)$|');
 init('首句\n结尾',2);
 type('dmx','Tab');
 assert.equal(cursor(),'首句\n$$\nx\n$$\n|结尾');
@@ -120,6 +133,8 @@ assert.equal(cursor(), '\x60typst: frac(partial^(12) g, partial t^(12))\x60|');
 init('~~~typst\n$  $\n~~~', 11);
 type('dint', '0', 'Tab', '1', 'Tab', 'f', 'Tab', 'z', 'Tab');
 assert.equal(cursor(), '~~~typst\n$ integral_(0)^(1) f dif z| $\n~~~');
+type('Tab');
+assert.equal(cursor(), '~~~typst\n$ integral_(0)^(1) f dif z $|\n~~~');
 init('\x60typst: \x60', 8);
 type('par', 'Tab', 'f', 'Tab', 't', 'Tab', 'Tab');
 assert.equal(cursor(), '\x60typst: frac(partial f, partial t)\x60|');
