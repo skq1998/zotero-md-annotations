@@ -3,9 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const library = {};
-vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../lib/katex.min.js'), 'utf8'), {self: library});
+const root = process.argv[2] || path.join(__dirname, '..');
+vm.runInNewContext(fs.readFileSync(path.resolve(root, 'lib/katex.min.js'), 'utf8'), {self: library});
 const {katex} = library;
-const source = fs.readFileSync(path.resolve(__dirname, '../lib/title-math.js'), 'utf8');
+const source = fs.readFileSync(path.resolve(root, 'lib/title-math.js'), 'utf8');
 const context = vm.createContext({Map, Boolean});
 vm.runInContext(source + '\nthis.titleFormula = titleFormula;', context);
 

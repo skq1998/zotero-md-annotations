@@ -8,7 +8,8 @@
     "esbuild": "^0.28.2"
   },
   "scripts": {
-    "build": "node editor/build.mjs"
+    "build": "node editor/build.mjs",
+    "test": "npm run build && python3 build.py && python3 -B tests/check.py"
   },
   "type": "module"
 }

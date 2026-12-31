@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const scope = {};
+const root = process.argv[2] || path.join(__dirname, '..');
 for (const script of ['latex-suite.js', 'note-window.js'])
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../lib', script), 'utf8'), scope);
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', script), 'utf8'), scope);
 const {findRules, readableRule, LatexSuite} = scope;
 const parse = source => source.split('\n').map(line => {
     const [, trigger, replacement] = /^(\S+)[ \t]+(.+)$/.exec(line);

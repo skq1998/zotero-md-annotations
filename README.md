@@ -199,7 +199,7 @@ parn \frac{\partial^{${0:n}} ${1:y}}{\partial ${2:x}^{$0}}$3
 - 每个主窗口按需创建 1–2 个 Markdown / KaTeX Worker 和 1 个 Typst WASM Worker，空闲 60 秒后释放。相同源码合并计算，丢弃已失效的预览。界面按帧分批更新。
 - 两个预览缓存仅在内存中保存，每个最多 128 项，按源码与结果的字符串长度另设上限。插件不把预览写回批注、PDF 或附件。源码仍由 Zotero 按原有设置同步。下载的 Typst 包缓存在本机配置目录，其他设备需单独下载。插件不更改 WebDAV 设置。
 
-The offline CodeMirror bundle and dependency licenses are included. After editing `editor/`, run `npm ci`, `npm run build` and `node tests/editor.mjs`. Build with `python build.py` or download the XPI from [GitHub Releases](https://github.com/skq1998/zotero-md-annotations/releases/latest).
+The offline CodeMirror bundle and dependency licenses are included. Run `npm ci` once, then `npm test` to rebuild the editor, package the XPI and run the offline tests with Node.js and Python 3. Use `python3 -B tests/check.py` to verify an existing build without repackaging it. The [latest stable release](https://github.com/skq1998/zotero-md-annotations/releases/latest) has a separate download.
 
 ## ⚠️ Maintenance Notice / 维护须知
 

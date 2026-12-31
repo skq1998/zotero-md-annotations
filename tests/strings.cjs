@@ -2,8 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const root = path.join(__dirname, '..');
-const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const repo = path.join(__dirname, '..');
+const root = process.argv[2] || repo;
+const read = file => fs.readFileSync(path.join(file.startsWith('editor/') ? repo : root, file), 'utf8');
 
 const scope = {Zotero: {locale: 'en-US'}};
 vm.runInNewContext(read('lib/strings.js'), scope);
