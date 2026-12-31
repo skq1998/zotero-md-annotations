@@ -66,9 +66,13 @@ for (const before of ['text x','`typst: x','```js\n$x','$$\\text{a {x} b']) {
 configure('re:([a-z])zz \\check{[[0]]}{$0}$1\nre:([a-z])([0-9]+) [[1]][[0]]');
 assert.equal(type('xzz'), '\\check{x}{|}');
 assert.equal(type('x1'), '1x|');
-for (const invalid of ['re:(a+)+ x','re:[ x','re:(a) [[1]]','re:(.*) x','re:(a|b) x']) {
+for (const invalid of ['re:(a+)+ x','re:[ x','re:(a) [[1]]','re:(.*) x','re:(a|b) x',
+    're:\\b x','re:\\B x','xx [[0]]','zz ${0:missing','zz ${x:y}',
+    'zz ${1:n}${1:m}', 'zz $12345678901234567890123']) {
     assert.throws(() => compile(invalid), /第 1 行/);
 }
+assert.equal(compile('zz ${0:n}${0:n}$0').rules.get('zz').text, 'nnn');
+assert.throws(() => compile('zz good\n\nxy [[0]]'), err => err.line === 3 && err.reason === '捕获组不存在');
 configure();
 console.log('Subscripts, fraction boundaries, selection, accents and regex captures passed');
 
@@ -113,3 +117,18 @@ assert.throws(() => configure('invalid'));
 assert.equal(match('$z','z').text, 'z');
 configure();
 console.log('On-demand reference reflects active options and custom rules without changing them');
+
+const {readSettings, matchYen} = context.LatexSuite;
+for (const raw of ['null', '[]', 'broken', '{"latex":3}', '{"typst":false}', '{"options":null}',
+    '{"options":{"subscript":"false"}}']) assert.throws(() => readSettings(raw));
+assert.equal(readSettings('{"latex":"","options":{"entry":false}}').latex, '');
+const disabled = {entry:false, subscript:false, accents:false, sizing:false, fraction:false, tabout:false};
+configure(undefined, undefined, disabled);
+for (const [prefix, key, after] of [['m','k'], ['d','m'], ['$x','1'], ['$xha','t'], ['$a','/'],
+    ['$x','','$'], ['$(\\frac{x}{y}',')']]) assert.equal(match(prefix,key,after), undefined, prefix+key);
+assert.equal(matchYen('￥￥',''), undefined);
+assert.equal(match('$f','f').text, '\\frac{}{}');
+assert.equal(match('$(s','q',')').extra, undefined);
+assert.equal(match('$par','').text, '\\frac{\\partial y}{\\partial x}');
+configure();
+console.log('Malformed settings rejected and optional input features independently gated');
