@@ -1391,6 +1391,13 @@ var ZoteroMarkdownAnnotations = {
                         for (const panel of panels.values()) panel.save();
                         win.setTimeout(attachTitles, 0);
                     }
+                    if (type === 'item') {
+                        if (event !== 'delete' && event !== 'trash') return;
+                        for (const check of [...removalChecks.values()]) {
+                            try { check(); } catch (error) { Zotero.logError(error); }
+                        }
+                        return;
+                    }
                     if (type === 'item-tag') {
                         const changed = new Set(ids.map(id => String(id).split('-')[0]));
                         for (const row of win.document.querySelectorAll(rowSelector)) {
@@ -1404,7 +1411,7 @@ var ZoteroMarkdownAnnotations = {
                     }
                     wake();
                 }
-            }, ['sync', 'tab', 'item-tag'], 'md-annotations');
+            }, ['sync', 'tab', 'item-tag', 'item'], 'md-annotations');
             function discover(root) {
                 if (!root?.isConnected || root.closest(own)) return;
                 const main = root.ownerDocument === win.document;
@@ -1573,6 +1580,7 @@ var ZoteroMarkdownAnnotations = {
             const notes = new Map();
             const quoteRefresh = new Map();
             const closeDetached = new WeakMap();
+            const removalChecks = new Map();
             const panels = new Map();
             function editablePDFAnnotation(reader, key) {
                 if (reader?.type !== 'pdf') return;
@@ -1682,13 +1690,15 @@ var ZoteroMarkdownAnnotations = {
                         return editor;
                     },
                     renderQuote: (element, source) => renderInto(element, source, element, true),
-                    ready(refresh, requestClose) {
+                    ready(refresh, requestClose, checkRemoved) {
+                        removalChecks.set(child, checkRemoved);
                         if (!panel) closeDetached.set(child, requestClose);
                         quoteRefresh.set(id, refresh);
                         closePopup();
                     },
                     release: () => {
                         closeDetached.delete(child);
+                        removalChecks.delete(child);
                         if (notes.get(id) === child) {
                             notes.delete(id);
                             quoteRefresh.delete(id);
@@ -1712,7 +1722,7 @@ var ZoteroMarkdownAnnotations = {
                 };
             }
             function watchAnnotationClicks(doc) {
-                const drawing = new Map();
+                const drawing = new Map(), clicks = new WeakSet();
                 const controller = new doc.defaultView.AbortController();
                 const options = {capture: true, signal: controller.signal};
                 function doubleClick(frame, event) {
@@ -1736,10 +1746,15 @@ var ZoteroMarkdownAnnotations = {
                 }
                 function attach(frame) {
                     if (frame.matches?.('iframe[src$="pdf/web/viewer.html"]')) {
-                        frame.contentDocument?.addEventListener('dblclick', event => doubleClick(frame, event), options);
+                        const pdf = frame.contentDocument;
+                        if (pdf && !clicks.has(pdf)) {
+                            clicks.add(pdf);
+                            pdf.addEventListener('dblclick', event => doubleClick(frame, event), options);
+                        }
                         const internal = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc)?._internalReader;
                         const view = [internal?._primaryView, internal?._secondaryView].find(v => v?._iframe === Cu.waiveXrays(frame));
-                        if (view && !drawing.has(view)) {
+                        // A PDF that is still loading gets here again with its load event.
+                        if (view?._iframeWindow && !drawing.has(view)) {
                             drawing.set(view, ui.installFreeHighlight(view, () => Boolean(Zotero.Prefs.get(freeHighlightPref)),
                                 readerAccess(doc.defaultView)));
                         }
