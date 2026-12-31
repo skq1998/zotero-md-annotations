@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.1.4 · Zotero 11.x only
+## v1.1.5 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -250,6 +250,12 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.1.5
+
+- PDF 便签可跨页拖动，支持落点预览、边缘自动滚动、Esc 取消和撤销。普通文本和 Markdown 便签均可使用，分栏和独立窗口会同步显示新页码。
+- 删除批注或将其移入回收站时，对应的分栏或独立窗口会自动关闭。若仍有未保存的内容，编辑器会保留草稿并提示复制。
+- 修复在 PDF 加载途中启用插件时，当前标签页的 Markdown 功能可能失效的问题。
 
 ### v1.1.4
 
