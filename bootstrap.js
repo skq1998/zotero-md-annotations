@@ -427,7 +427,7 @@ var ZoteroMarkdownAnnotations = {
                     box-sizing: border-box !important; 
                 }
                 .expandable-editor:not(.expanded) .my-markdown-rendered-view { 
-                    max-height: 78px !important; 
+                    max-height: 78px !important;
                     padding: 3px 8px;
                     /* Fade a clipped line. Shorter comments end above the gradient. */
                     mask-image: linear-gradient(#000 60px, transparent 78px);
