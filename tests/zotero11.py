@@ -30,7 +30,7 @@ def pdf():
             b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % start)
 
 
-def check(executable, home):
+def check(executable, home, method):
     root = Path(__file__).resolve().parents[1]
     manifest = json.loads((root / "manifest.json").read_text())
     xpi = root / f"zotero-md-annotations-release_v{manifest['version']}.xpi"
@@ -48,6 +48,18 @@ def check(executable, home):
         f"user_pref({json.dumps(key)}, {json.dumps(value)});\n" for key, value in prefs.items()))
     shutil.copyfile(xpi, harness.parent / (manifest["applications"]["zotero"]["id"] + ".xpi"))
     fixture = {"data": str(data), "file": str(home / "test.pdf"), "result": str(home / "result.json")}
+    # Never switch the developer's desktop IME. Exercise Gecko's real
+    # Subprocess API against a private, deterministic input-method session.
+    commands = home / "bin"
+    commands.mkdir()
+    for name in ("fcitx5-remote", "fcitx-remote", "ibus"):
+        command = commands / name
+        command.write_text((root / "tests/support/input-method.sh").read_text() if name == method
+                           else "#!/bin/sh\nexit 1\n")
+        command.chmod(0o700)
+    fixture.update(engine=str(home / "engine"), english="xkb:us::eng" if method == "ibus" else "1",
+                   previous="libpinyin" if method == "ibus" else "2")
+    Path(fixture["engine"]).write_text(fixture["previous"])
     Path(fixture["file"]).write_bytes(pdf())
     script = (root / "tests/support/zotero11.js").read_text(encoding="utf-8")
     (harness / "bootstrap.js").write_text(f"const fixture = {json.dumps(fixture)};\n" + script, encoding="utf-8")
@@ -55,6 +67,7 @@ def check(executable, home):
     manifest["applications"]["zotero"]["id"] = harness.name
     (harness / "manifest.json").write_text(json.dumps(manifest))
     env = dict(os.environ, HOME=str(home), TMPDIR=str(home), MOZ_HEADLESS="1",
+               PATH=str(commands) + os.pathsep + os.environ["PATH"],
                XDG_CACHE_HOME=str(home / "cache"), XDG_CONFIG_HOME=str(home / "config"),
                XDG_DATA_HOME=str(home / "share"))
     proc = subprocess.run(["timeout", "-k", "10", "90", executable, "-no-remote", "-profile", str(profile), "-debug-text"],
@@ -65,16 +78,20 @@ def check(executable, home):
         errors = [line for line in logs if harness.name in line or "JavaScript error:" in line]
         sys.exit("No smoke test result.\n" + "\n".join(errors[-10:] or logs[-15:]))
     report = json.loads(result.read_text())
-    print(xpi.name, "on Zotero", report["version"])
+    print(xpi.name, "on Zotero", report["version"], "with simulated", method)
     for step in report["passed"]:
         print("PASS", step)
     if "error" in report:
+        for line in proc.stdout.decode(errors="replace").splitlines():
+            if "Math input" in line or "JavaScript error:" in line:
+                print(line)
         sys.exit(report["error"])
     proc.check_returncode()
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or not sys.platform.startswith("linux"):
-        sys.exit("Usage on Linux: python3 tests/zotero11.py /path/to/zotero")
+    method = sys.argv[2] if len(sys.argv) == 3 else "fcitx5-remote"
+    if len(sys.argv) not in (2, 3) or method not in ("fcitx5-remote", "fcitx-remote", "ibus") or not sys.platform.startswith("linux"):
+        sys.exit("Usage on Linux: python3 tests/zotero11.py /path/to/zotero [fcitx5-remote|fcitx-remote|ibus]")
     with TemporaryDirectory(prefix="mathdown-") as tmp:
-        check(Path(sys.argv[1]).resolve(strict=True), Path(tmp).resolve())
+        check(Path(sys.argv[1]).resolve(strict=True), Path(tmp).resolve(), method)
