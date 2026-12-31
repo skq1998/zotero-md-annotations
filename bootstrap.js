@@ -16,6 +16,30 @@ function logToFile(msg) {
 
 const typstHost = 'zotero-md-annotations-typst';
 
+const inputPref = 'extensions.zotero.mdAnnotations.mathInput';
+let inputMethod;
+function mathInput() {
+    if (!Services.prefs.getBoolPref(inputPref, true)) return null;
+    if (inputMethod) return inputMethod;
+    try {
+        const scope = {};
+        const base = ZoteroMarkdownAnnotations.rootURI + 'lib/';
+        Services.scriptloader.loadSubScript(base + 'latex-suite.js', scope);
+        Services.scriptloader.loadSubScript(base + 'input-method.js', scope);
+        const {advance, mathAt} = scope.LatexSuite;
+        // The native adapter isn't opened until an editor enters math. No
+        // editor sandbox receives ctypes handles or a command runner.
+        const load = name => ChromeUtils.importESModule('resource://gre/modules/' + name + '.sys.mjs');
+        const service = scope.inputService(() => scope.platformInput(Services.appinfo.OS, load),
+            error => logToFile('Math input method: ' + error));
+        inputMethod = {advance, mathAt, ...service};
+        return inputMethod;
+    } catch (error) {
+        logToFile('Math input method unavailable: ' + error);
+        return null;
+    }
+}
+
 function mountTypst(uri) {
     const handler = Services.io.getProtocolHandler('resource').QueryInterface(Ci.nsIResProtocolHandler);
     handler.setSubstitution(typstHost, uri ? Services.io.newURI(uri + 'lib/') : null);
@@ -989,6 +1013,12 @@ var ZoteroMarkdownAnnotations = {
                     catch (error) { logToFile('Math completion settings: ' + error); }
                 }
             }
+            function updateInputMethod() {
+                for (const {editor} of live.values()) {
+                    try { editor.setInputMethod(mathInput()); }
+                    catch (error) { logToFile('Math input method settings: ' + error); }
+                }
+            }
             // Zotero's reader handles Backspace/Delete in window capture, before
             // CodeMirror's DOM listeners. Dispatch to CM exactly once, even on an
             // empty line. Leave composition keystrokes to the input method.
@@ -1103,7 +1133,7 @@ var ZoteroMarkdownAnnotations = {
                     // The native field turns <b>, <i>, <sub> and <sup> into elements, so its
                     // text would drop them. Edit the stored comment, like the detached window.
                     const editor = state.cm.mount(host, last, schedule.changed, (element, text) =>
-                        renderInto(element, text, element, true), false, null, false, completionRules());
+                        renderInto(element, text, element, true), false, null, false, completionRules(), mathInput());
                     schedule.watch(host);
                     const flush = schedule.flush;
                     const onKey = e => {
@@ -1719,7 +1749,7 @@ var ZoteroMarkdownAnnotations = {
                         const frame = doc.defaultView;
                         const cm = loadEditor(frame);
                         const editor = cm.mount(host, initial, onChange, (element, text) =>
-                            renderInto(element, text, element, true, probe.begin?.()), plain, probe, showNumbers, completionRules());
+                            renderInto(element, text, element, true, probe.begin?.()), plain, probe, showNumbers, completionRules(), mathInput());
                         live.set(host, {host, editor});
                         frame.addEventListener('unload', () => {
                             live.delete(host);
@@ -2393,8 +2423,10 @@ var ZoteroMarkdownAnnotations = {
             win.addEventListener('pageshow', onMove, true);
             watch(win.document);
             Services.prefs.addObserver(completionPref, updateCompletion);
+            Services.prefs.addObserver(inputPref, updateInputMethod);
             this.windows.set(win, { dispose() {
                 Services.prefs.removeObserver(completionPref, updateCompletion);
+                Services.prefs.removeObserver(inputPref, updateInputMethod);
                 disposed = true;
                 for (const detach of titleViews.values()) detach();
                 titleViews.clear();
@@ -2596,6 +2628,9 @@ function shutdown(data, reason) {
     notePainter?.close();
     notePictureStyle.set(false);
     mountTypst(null);
+    const pending = inputMethod?.close();
+    inputMethod = null;
+    return pending;
 }
 function cleanDocument(doc) {
     if (!doc) return;

@@ -5,6 +5,7 @@ import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
 import {continueList, writing} from './commands.js';
 import {completion, withCompletionHistory} from './snippets.js';
 import {snippetFeedback} from './snippet-feedback.js';
+import {trackInput} from './input-method.js';
 import {labels} from './labels.js';
 
 // A rendered display equation occupies one block for several source lines.
@@ -53,7 +54,7 @@ function newline(view, field) {
     return true;
 }
 
-export function mount(parent, source, onChange, render, plain = false, probe, showNumbers = false, suite = null) {
+export function mount(parent, source, onChange, render, plain = false, probe, showNumbers = false, suite = null, input = null) {
     const enter = list => view => {
         const finish = probe?.begin?.();
         const handled = newline(view, list && !plain && field);
@@ -64,9 +65,11 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
     const language = new Compartment();
     const gutter = new Compartment();
     const shortcuts = new Compartment();
+    const keyboard = new Compartment();
     const inputExtensions = () => suite ? [completion(suite), snippetFeedback] : [];
     const extensions = enabled => [
-        ...(enabled ? [field, schedulePreview(field, probe), writing(field), shortcuts.of(inputExtensions())] : []),
+        ...(enabled ? [field, schedulePreview(field, probe), writing(field),
+            shortcuts.of(inputExtensions()), keyboard.of(trackInput(input))] : []),
         EditorView.contentAttributes.of({'aria-label': enabled ? labels.markdown : labels.plain, spellcheck: 'false'})
     ];
     const view = new EditorView({
@@ -89,28 +92,39 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
         ]
     });
     let snapshot, text, disposed = false, waitingForCommit = false;
-    // Another window (or the settings pane) may change the shared rules
+    // Another window (or the settings pane) may change input preferences
     // while this editor owns the IME. Install only the newest configuration
     // after CodeMirror has consumed the committed DOM change.
+    let updateRules = false, updateKeyboard = false;
     function afterComposition() {
         parent.ownerDocument.defaultView.setTimeout(() => {
             waitingForCommit = false;
-            refreshCompletion();
+            refreshInput();
         }, 0);
     }
-    function refreshCompletion() {
+    function refreshInput() {
         if (disposed || plain || waitingForCommit) return;
         if (view.compositionStarted) {
             waitingForCommit = true;
             view.contentDOM.addEventListener('compositionend', afterComposition, {once: true});
             return;
         }
-        view.dispatch({effects: shortcuts.reconfigure(inputExtensions())});
+        const effects = [];
+        if (updateRules) effects.push(shortcuts.reconfigure(inputExtensions()));
+        if (updateKeyboard) effects.push(keyboard.reconfigure(trackInput(input)));
+        updateRules = updateKeyboard = false;
+        if (effects.length) view.dispatch({effects});
     }
     return {
+        setInputMethod(next) {
+            input = next;
+            updateKeyboard = true;
+            refreshInput();
+        },
         setCompletion(next) {
             suite = next;
-            refreshCompletion();
+            updateRules = true;
+            refreshInput();
         },
         setLineNumbers(enabled) {
             view.dispatch({effects: gutter.reconfigure(enabled ? numbering : [])});
@@ -118,6 +132,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
         setMarkdown(enabled) {
             view.dispatch({effects: language.reconfigure(extensions(enabled)), scrollIntoView: true});
             plain = !enabled;
+            updateRules = updateKeyboard = false;
         },
         setSource(enabled) {
             // Consume pending DOM input before replacing formula decorations.
