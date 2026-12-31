@@ -1,15 +1,7 @@
 // Examples on the settings page must be valid, new, and produce the text shown next to them.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const path = require('node:path');
-const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-
-const scope = {};
-vm.runInNewContext(read('lib/latex-suite.js'), scope);
-const {LatexSuite} = scope;
-const source = /const examples = (\{[\s\S]*?\n    \});/.exec(read('lib/snippets/preferences.js'))[1];
-const examples = vm.runInNewContext('(' + source + ')');
+const {read, LatexSuite, examples, samples} = require('./support/templates.cjs');
 const rules = {};
 for (const type of ['latex', 'typst']) {
     rules[type] = [LatexSuite.builtins[type], ...examples[type].map(([rule]) => rule)].join('\n');
@@ -29,3 +21,12 @@ for (const [type, start] of [['latex', '$'], ['typst', '`typst: ']]) {
     }
 }
 console.log('Rule examples match their descriptions');
+
+const context = {};
+vm.runInNewContext(read('lib/katex.min.js'), context);
+const latex = samples('latex');
+for (const [name, source] of latex) {
+    assert.doesNotThrow(() => context.katex.renderToString(source, {throwOnError: true, strict: 'error'}),
+        name + ' produced ' + source);
+}
+console.log(latex.size + ' LaTeX shortcuts expanded and rendered with packaged KaTeX');

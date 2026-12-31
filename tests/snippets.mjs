@@ -114,6 +114,15 @@ assert.equal(cursor(),'$\\left(\\sum_{i}^{n}\\right)$|');
 init();
 type('mkdint','0','Tab','1','Tab','f','Tab','t','Tab','Tab');
 assert.equal(cursor(),'$\\int_{0}^{1} f\\,dt$|');
+init('\x60typst: \x60', 8);
+type('parn', '12', 'Tab', 'g', 'Tab', 't', 'Tab', 'Tab');
+assert.equal(cursor(), '\x60typst: frac(partial^(12) g, partial t^(12))\x60|');
+init('~~~typst\n$  $\n~~~', 11);
+type('dint', '0', 'Tab', '1', 'Tab', 'f', 'Tab', 'z', 'Tab');
+assert.equal(cursor(), '~~~typst\n$ integral_(0)^(1) f dif z| $\n~~~');
+init('\x60typst: \x60', 8);
+type('par', 'Tab', 'f', 'Tab', 't', 'Tab', 'Tab');
+assert.equal(cursor(), '\x60typst: frac(partial f, partial t)\x60|');
 // Simulate Gecko's successive pre-edit transactions. The copy must retain
 // the original default until commit, and one undo must restore both sides.
 init();
