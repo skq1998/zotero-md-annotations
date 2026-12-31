@@ -39,6 +39,9 @@ async function test() {
         report.passed.push(name);
     };
     check(Zotero.DataDirectory.dir === fixture.data, 'Using isolated data directory');
+    // On first launch the UI can be ready while the item cache is still
+    // loading. Importing during that load can block Reader.open indefinitely.
+    await Zotero.Libraries.get(Zotero.Libraries.userLibraryID).waitForDataLoad('item');
     const item = await Zotero.Attachments.importFromFile({file: fixture.file, contentType: 'application/pdf'});
     const a = new Zotero.Item('annotation');
     a.libraryID = item.libraryID;
