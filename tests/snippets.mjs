@@ -4,7 +4,7 @@ import {runInNewContext} from 'node:vm';
 import {EditorState} from '@codemirror/state';
 import {history, undo} from '@codemirror/commands';
 import {EditorView, keymap} from '@codemirror/view';
-import {completion, ContextIndex} from '../editor/snippets.js';
+import {completion, ContextIndex, snippetFields} from '../editor/snippets.js';
 
 const scope = {};
 runInNewContext(readFileSync('lib/latex-suite.js','utf8'), scope);
@@ -40,13 +40,22 @@ function cursor() {
     return view.state.sliceDoc(0,from) + (from === to ? '|' : '['+view.state.sliceDoc(from,to)+']') + view.state.sliceDoc(to);
 }
 init();
+assert.deepEqual(snippetFields(EditorState.create()), []);
+assert.deepEqual(snippetFields(view.state), []);
 type('mk');
 assert.equal(cursor(), '$|$');
 type('parn');
+const fields = () => snippetFields(view.state).map(({from, to, active, mirror}) =>
+    [view.state.sliceDoc(from, to), active, mirror]);
+assert.deepEqual(fields(), [['n',true,false], ['y',false,false], ['x',false,false], ['n',true,true], ['',false,false]]);
+snippetFields(view.state)[0].from = 0;
+assert.deepEqual(fields()[0], ['n',true,false]);
 assert.equal(cursor(), '$\\frac{\\partial^{[n]} y}{\\partial x^{n}}$');
 type('12');
+assert.deepEqual(fields().filter(p => p[1]), [['12',true,false], ['12',true,true]]);
 assert.equal(cursor(), '$\\frac{\\partial^{12|} y}{\\partial x^{12}}$');
 type('Tab','f','Tab','z','Tab','Tab','!');
+assert.deepEqual(snippetFields(view.state), []);
 assert.equal(cursor(), '$\\frac{\\partial^{12} f}{\\partial z^{12}}$!|');
 type('dm(x/y','Tab',')','Tab','z');
 assert.ok(cursor().endsWith('!\n$$\n\\left(\\frac{x}{y}\\right)\n$$\nz|'),cursor());

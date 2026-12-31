@@ -27,6 +27,19 @@ const session = StateField.define({
     }
 });
 
+// Public view of pending fields for editor feedback. Use document offsets
+// (including empty fields), without exposing mutable session objects.
+export function snippetFields(state) {
+    const points = [];
+    for (const [i, field] of (state.field(session, false) || []).entries()) {
+        const active = i === 0;
+        points.push({from: field.anchor, to: field.head, active, mirror: false});
+        for (const {anchor, head} of field.mirrors)
+            points.push({from: anchor, to: head, active, mirror: true});
+    }
+    return points.sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
 // Echo edits within the active placeholder in the same history transaction.
 // Never copy changes that span a field boundary or replace the document.
 const mirror = EditorState.transactionFilter.of(tr => {
