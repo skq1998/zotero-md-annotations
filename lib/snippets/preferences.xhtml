@@ -1,0 +1,119 @@
+<div xmlns="http://www.w3.org/1999/xhtml" id="md-snippets">
+  <style>
+    #md-snippets {
+      --md-line: color-mix(in srgb, currentColor 16%, transparent);
+      --md-quiet: var(--fill-secondary, color-mix(in srgb, currentColor 65%, transparent));
+      max-width: 680px; line-height: 1.5;
+    }
+    #md-snippets .md-panel { border: 1px solid var(--md-line); border-radius: 8px; background: var(--material-background, transparent); }
+    #md-snippets label.md-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: start; padding: 6px 8px; border-radius: 5px; }
+    #md-snippets label.md-row input { margin: 0; height: 1.5em; }
+    #md-snippets label.md-row > span { min-width: 0; }
+    #md-snippets .md-main { padding: 8px 6px; }
+    #md-snippets .md-main strong { font-size: 1.08em; }
+    #md-snippets .md-quiet { display: block; margin: 0; color: var(--md-quiet); }
+    #md-snippets [hidden] { display: none; }
+    #md-snippets fieldset { min-width: 0; margin: 0; padding: 8px 6px; border: 0; border-top: 1px solid var(--md-line); }
+    #md-snippets fieldset:disabled label { opacity: .7; }
+    #md-snippets .md-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 0 8px 4px; }
+    #md-snippets .md-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 2px 8px; }
+    #md-snippets code { font: .92em/1.5 monospace; overflow-wrap: anywhere; }
+    #md-snippets .md-grid code { display: block; white-space: pre-wrap; color: var(--md-quiet); }
+    #md-snippets details.md-panel { margin-top: 12px; }
+    #md-snippets summary { cursor: pointer; border-radius: 5px; }
+    #md-snippets summary:focus-visible { outline: 2px solid var(--color-accent, currentColor); outline-offset: 1px; }
+    #md-snippets details.md-panel > summary { padding: 10px 14px; }
+    #md-snippets .md-state { margin-inline-start: 8px; color: var(--md-quiet); }
+    #md-snippets .md-body { padding: 0 14px 14px; }
+    #md-snippets .md-body p { margin: 0 0 8px; }
+    #md-snippets .md-syntax { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 4px 14px; margin: 0 0 14px; }
+    #md-snippets .md-syntax dd { margin: 0; color: var(--md-quiet); }
+    #md-snippets .md-lang { margin: 0 -14px; padding: 12px 14px; border-top: 1px solid var(--md-line); }
+    #md-snippets .md-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+    #md-snippets .md-examples { margin: 6px 0 0; padding: 0; list-style: none; }
+    #md-snippets .md-examples li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 5px 0; }
+    #md-snippets .md-examples code { display: block; white-space: pre-wrap; user-select: text; cursor: text; }
+    #md-snippets .md-examples code + code { color: var(--md-quiet); }
+    #md-snippets .md-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+    #md-snippets textarea { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 8px; padding: 6px; font: 13px/1.5 monospace; resize: vertical; }
+    #md-snippets textarea[aria-invalid] { outline: 2px solid var(--accent-red, #db2c3a); outline-offset: -1px; }
+    /* Keep the button and its messages in view next to long rules. */
+    #md-snippets .md-save { position: sticky; bottom: -10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 -14px -14px; padding: 8px 14px; border-top: 1px solid var(--md-line); border-radius: 0 0 8px 8px; background: var(--material-background, Canvas); }
+    #md-snippets .md-state.md-error, #md-snippets .md-error { color: var(--accent-red, #db2c3a); }
+  </style>
+  <h2 id="md-title">公式补全</h2>
+  <div class="md-panel">
+    <div class="md-main">
+      <label class="md-row">
+        <input id="md-enabled" type="checkbox" aria-labelledby="md-enabled-name" aria-describedby="md-enabled-note"/>
+        <span>
+          <strong id="md-enabled-name">在 Markdown 批注中启用公式补全</strong>
+          <span id="md-enabled-note" class="md-quiet">在空行输入 mk，接着输入 x1/y，再按两次 Tab 回到正文。独立公式用 dm。</span>
+        </span>
+      </label>
+    </div>
+    <fieldset id="md-features" aria-labelledby="md-features-name">
+      <div class="md-head">
+        <strong id="md-features-name">自动输入</strong>
+        <span id="md-features-note" class="md-quiet" hidden="hidden">启用公式补全后可用</span>
+      </div>
+      <div class="md-grid">
+        <label class="md-row"><input id="md-entry" type="checkbox" aria-labelledby="md-entry-name" aria-describedby="md-entry-example"/>
+          <span><span id="md-entry-name">快速进入公式</span><code id="md-entry-example">mk → $…$   dm → $$…$$</code></span></label>
+        <label class="md-row"><input id="md-tabout" type="checkbox" aria-labelledby="md-tabout-name" aria-describedby="md-tabout-example"/>
+          <span><span id="md-tabout-name">Tab 跳出括号和公式</span><code id="md-tabout-example">(x|) → (x)|</code></span></label>
+        <label class="md-row"><input id="md-subscript" type="checkbox" aria-labelledby="md-subscript-name" aria-describedby="md-subscript-example"/>
+          <span><span id="md-subscript-name">自动下标</span><code id="md-subscript-example">x12 → x_{12}</code></span></label>
+        <label class="md-row"><input id="md-fraction" type="checkbox" aria-labelledby="md-fraction-name" aria-describedby="md-fraction-example"/>
+          <span><span id="md-fraction-name">自动分式</span><code id="md-fraction-example">(a+b)/c → \frac{a+b}{c}</code></span></label>
+        <label class="md-row"><input id="md-accents" type="checkbox" aria-labelledby="md-accents-name" aria-describedby="md-accents-example"/>
+          <span><span id="md-accents-name">后缀修饰</span><code id="md-accents-example">xhat → \hat{x}   xvec → \vec{x}</code></span></label>
+        <label class="md-row"><input id="md-sizing" type="checkbox" aria-labelledby="md-sizing-name" aria-describedby="md-sizing-example"/>
+          <span><span id="md-sizing-name">自动放大配对括号</span><code id="md-sizing-example">(\sum) → \left(\sum\right)</code></span></label>
+      </div>
+    </fieldset>
+  </div>
+  <details id="md-rules" class="md-panel">
+    <summary><strong>快捷词规则</strong><span id="md-rules-state" class="md-state"></span></summary>
+    <div class="md-body">
+      <dl class="md-syntax">
+        <dt><code>RR \mathbb{R}</code></dt><dd>每行一条：触发词、空格、替换内容。</dd>
+        <dt><code>$0 $1 $2</code></dt><dd>按 Tab 依次到达的位置。把编号最大的放在末尾，用来退出。</dd>
+        <dt><code>&#36;{0:n}</code></dt><dd>带默认值的位置。其他 $0 会跟着它一起改。</dd>
+        <dt><code>re:([a-z])check</code></dt><dd>用正则匹配。[[0]] 代表第一个括号里的内容。</dd>
+      </dl>
+      <section class="md-lang" aria-labelledby="md-latex-name">
+        <div class="md-tools">
+          <span><strong><label id="md-latex-name" for="md-latex">LaTeX</label></strong><span id="md-latex-state" class="md-state"></span></span>
+          <span class="md-buttons">
+            <button id="md-discard-latex" type="button" aria-describedby="md-latex-name">放弃修改</button>
+            <button id="md-reset-latex" type="button">填入默认 LaTeX 规则</button>
+          </span>
+        </div>
+        <textarea id="md-latex" rows="8" spellcheck="false" wrap="off"></textarea>
+        <details>
+          <summary>LaTeX 常用例子</summary>
+          <ul id="md-latex-examples" class="md-examples"></ul>
+        </details>
+      </section>
+      <section class="md-lang" aria-labelledby="md-typst-name">
+        <div class="md-tools">
+          <span><strong><label id="md-typst-name" for="md-typst">Typst</label></strong><span id="md-typst-state" class="md-state"></span></span>
+          <span class="md-buttons">
+            <button id="md-discard-typst" type="button" aria-describedby="md-typst-name">放弃修改</button>
+            <button id="md-reset-typst" type="button">填入默认 Typst 规则</button>
+          </span>
+        </div>
+        <textarea id="md-typst" rows="6" spellcheck="false" wrap="off"></textarea>
+        <details>
+          <summary>Typst 常用例子</summary>
+          <ul id="md-typst-examples" class="md-examples"></ul>
+        </details>
+      </section>
+      <div class="md-save">
+        <button id="md-apply" type="button">保存规则</button>
+        <span id="md-report" role="status" aria-live="polite">设置仅保存在本机</span>
+      </div>
+    </div>
+  </details>
+</div>

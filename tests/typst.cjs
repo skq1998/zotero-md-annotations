@@ -41,6 +41,12 @@ assert.ok(compile('$ sqrt( $').error);
 renders('$alpha^2$');
 console.log('Typst, package imports and error recovery passed');
 
+const typst = require('./support/templates.cjs').samples('typst');
+for (const [name, source] of typst) {
+    assert.doesNotThrow(() => renders('$ ' + source + ' $'), name + ' produced ' + source);
+}
+console.log(typst.size + ' Typst shortcuts expanded and rendered with packaged WASM');
+
 // Build two small Universe-style packages locally, without relying on network access.
 const { execFileSync } = require('node:child_process');
 const os = require('node:os');

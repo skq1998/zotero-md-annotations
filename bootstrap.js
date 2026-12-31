@@ -952,6 +952,43 @@ var ZoteroMarkdownAnnotations = {
             }
             // Only a mounted editor holds a view. The document owns its CodeMirror sandbox.
             const live = new Map();
+            // One lazy rule set per main window. Neither preferences nor the
+            // loader run on input. Plain editors never mount the CM extensions.
+            const completionPref = 'extensions.zotero.mdAnnotations.completion.';
+            let suite;
+            function loadCompletionRules() {
+                const scope = {};
+                Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', scope);
+                const rules = scope.LatexSuite.readSettings(Services.prefs.getStringPref(completionPref + 'rules', '{}'));
+                scope.LatexSuite.configure(rules.latex, rules.typst, rules.options);
+                return scope.LatexSuite;
+            }
+            function completionRules() {
+                if (suite !== undefined) return suite;
+                suite = null;
+                if (!Services.prefs.getBoolPref(completionPref + 'enabled', false)) return null;
+                try {
+                    suite = loadCompletionRules();
+                } catch (error) {
+                    logToFile('Math completion disabled: ' + error);
+                }
+                return suite;
+            }
+            function completionReference() {
+                try {
+                    const active = completionRules();
+                    return {enabled: !!active, ...(active || loadCompletionRules()).reference()};
+                } catch {
+                    return {enabled: false, latex: [], typst: []};
+                }
+            }
+            function updateCompletion() {
+                suite = undefined;
+                for (const {editor} of live.values()) {
+                    try { editor.setCompletion(completionRules()); }
+                    catch (error) { logToFile('Math completion settings: ' + error); }
+                }
+            }
             // Zotero's reader handles Backspace/Delete in window capture, before
             // CodeMirror's DOM listeners. Dispatch to CM exactly once, even on an
             // empty line. Leave composition keystrokes to the input method.
@@ -970,9 +1007,9 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
             // The reader moves its focus with Tab before the editor sees the key. Look at it
-            // one level up, and take it only where the editor indents a list item.
-            function indentList(event) {
-                if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+            // one level up. Take it only for list indentation or a formula jump.
+            function editorTab(event) {
+                if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.keyCode === 229) return;
                 const target = event.originalTarget || event.target;
                 if (!target?.closest?.('.md-cm')) return;
                 for (const {host, editor} of live.values()) {
@@ -1066,7 +1103,7 @@ var ZoteroMarkdownAnnotations = {
                     // The native field turns <b>, <i>, <sub> and <sup> into elements, so its
                     // text would drop them. Edit the stored comment, like the detached window.
                     const editor = state.cm.mount(host, last, schedule.changed, (element, text) =>
-                        renderInto(element, text, element, true));
+                        renderInto(element, text, element, true), false, null, false, completionRules());
                     schedule.watch(host);
                     const flush = schedule.flush;
                     const onKey = e => {
@@ -1503,7 +1540,7 @@ var ZoteroMarkdownAnnotations = {
                 doc.addEventListener('focusout', onBlur);
                 frame.addEventListener('keydown', protectDelete, true);
                 const outer = main ? null : frame.docShell?.chromeEventHandler;
-                outer?.addEventListener('keydown', indentList, true);
+                outer?.addEventListener('keydown', editorTab, true);
                 if (!main) doc.addEventListener('keydown', editCard, true);
                 const state = { sources, intersection, tab, scrolling: false, popups: new Map() };
                 doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
@@ -1560,7 +1597,7 @@ var ZoteroMarkdownAnnotations = {
                     doc.removeEventListener('visibilitychange', wake);
                     doc.removeEventListener('focusout', onBlur);
                     frame.removeEventListener('keydown', protectDelete, true);
-                    outer?.removeEventListener('keydown', indentList, true);
+                    outer?.removeEventListener('keydown', editorTab, true);
                     doc.removeEventListener('keydown', editCard, true);
                     for (const detach of state.popups.values()) detach();
                     intersection.disconnect();
@@ -1671,6 +1708,7 @@ var ZoteroMarkdownAnnotations = {
                 }
                 const child = api.openNote(reader, annotation, {
                     panel,
+                    completionReference,
                     detach: () => openNoteWindow(reader, annotation, view),
                     url: 'resource://' + typstHost + '/note.xhtml',
                     diagnostics: (child, host, mode) => api.createDiagnostics(child, host, mode, {
@@ -1681,7 +1719,7 @@ var ZoteroMarkdownAnnotations = {
                         const frame = doc.defaultView;
                         const cm = loadEditor(frame);
                         const editor = cm.mount(host, initial, onChange, (element, text) =>
-                            renderInto(element, text, element, true, probe.begin?.()), plain, probe, showNumbers);
+                            renderInto(element, text, element, true, probe.begin?.()), plain, probe, showNumbers, completionRules());
                         live.set(host, {host, editor});
                         frame.addEventListener('unload', () => {
                             live.delete(host);
@@ -2354,7 +2392,9 @@ var ZoteroMarkdownAnnotations = {
             win.addEventListener('pagehide', onMove, true);
             win.addEventListener('pageshow', onMove, true);
             watch(win.document);
+            Services.prefs.addObserver(completionPref, updateCompletion);
             this.windows.set(win, { dispose() {
+                Services.prefs.removeObserver(completionPref, updateCompletion);
                 disposed = true;
                 for (const detach of titleViews.values()) detach();
                 titleViews.clear();
@@ -2530,6 +2570,11 @@ function startup(data, reason) {
     ZoteroMarkdownAnnotations.rootURI = data.rootURI;
     ZoteroMarkdownAnnotations.version = data.version;
     mountTypst(data.rootURI);
+    Zotero.PreferencePanes.register({
+        pluginID: data.id, id: 'mathdown-completion', label: 'Mathdown',
+        src: 'lib/snippets/preferences.xhtml',
+        scripts: ['lib/strings.js', 'lib/latex-suite.js', 'lib/snippets/preferences.js']
+    }).catch(error => logToFile('Mathdown preferences: ' + error));
     Zotero.Reader.registerEventListener('createColorContextMenu', addFreeHighlightItem, data.id);
     connectNotes(data.rootURI);
     connectTitles(data.rootURI);

@@ -3,6 +3,8 @@ import {EditorView, GutterMarker, highlightActiveLineGutter, keymap, lineNumbers
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
 import {continueList, writing} from './commands.js';
+import {completion, withCompletionHistory} from './snippets.js';
+import {snippetFeedback} from './snippet-feedback.js';
 import {labels} from './labels.js';
 
 // A rendered display equation occupies one block for several source lines.
@@ -51,7 +53,7 @@ function newline(view, field) {
     return true;
 }
 
-export function mount(parent, source, onChange, render, plain = false, probe, showNumbers = false) {
+export function mount(parent, source, onChange, render, plain = false, probe, showNumbers = false, suite = null) {
     const enter = list => view => {
         const finish = probe?.begin?.();
         const handled = newline(view, list && !plain && field);
@@ -61,12 +63,15 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
     const field = preview(render);
     const language = new Compartment();
     const gutter = new Compartment();
+    const shortcuts = new Compartment();
+    const inputExtensions = () => suite ? [completion(suite), snippetFeedback] : [];
     const extensions = enabled => [
-        ...(enabled ? [field, schedulePreview(field, probe), writing(field)] : []),
+        ...(enabled ? [field, schedulePreview(field, probe), writing(field), shortcuts.of(inputExtensions())] : []),
         EditorView.contentAttributes.of({'aria-label': enabled ? labels.markdown : labels.plain, spellcheck: 'false'})
     ];
     const view = new EditorView({
         parent, doc: source,
+        dispatchTransactions: (transactions, view) => view.update(withCompletionHistory(transactions)),
         extensions: [
             history(), keymap.of([
                 {key: "Enter", run: enter(true), shift: enter(false)},
@@ -83,8 +88,30 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             })
         ]
     });
-    let snapshot, text;
+    let snapshot, text, disposed = false, waitingForCommit = false;
+    // Another window (or the settings pane) may change the shared rules
+    // while this editor owns the IME. Install only the newest configuration
+    // after CodeMirror has consumed the committed DOM change.
+    function afterComposition() {
+        parent.ownerDocument.defaultView.setTimeout(() => {
+            waitingForCommit = false;
+            refreshCompletion();
+        }, 0);
+    }
+    function refreshCompletion() {
+        if (disposed || plain || waitingForCommit) return;
+        if (view.compositionStarted) {
+            waitingForCommit = true;
+            view.contentDOM.addEventListener('compositionend', afterComposition, {once: true});
+            return;
+        }
+        view.dispatch({effects: shortcuts.reconfigure(inputExtensions())});
+    }
     return {
+        setCompletion(next) {
+            suite = next;
+            refreshCompletion();
+        },
         setLineNumbers(enabled) {
             view.dispatch({effects: gutter.reconfigure(enabled ? numbering : [])});
         },
@@ -101,7 +128,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
         deleteKey(event) {
             if (!view.composing) runScopeHandlers(view, event, 'editor');
         },
-        tabKey(event) { return !view.composing && runScopeHandlers(view, event, 'editor'); },
+        tabKey(event) { return !view.compositionStarted && runScopeHandlers(view, event, 'editor'); },
         focus(hint) {
             if (!plain && hint) {
                 let position = source.length;
@@ -133,6 +160,10 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             }
             return text;
         },
-        destroy() { view.destroy(); }
+        destroy() {
+            disposed = true;
+            view.contentDOM.removeEventListener('compositionend', afterComposition);
+            view.destroy();
+        }
     };
 }

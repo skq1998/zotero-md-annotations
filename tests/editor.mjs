@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {EditorState} from '@codemirror/state';
 import {preview, sourceMode, refresh} from '../editor/preview.js';
 import {continueList, writing} from '../editor/commands.js';
+import {ContextIndex, yenMath} from '../editor/snippets.js';
+import {runInNewContext} from 'node:vm';
+import {readFileSync} from 'node:fs';
 import {EditorView, keymap} from '@codemirror/view';
 
 const extension = preview(() => {});
@@ -205,6 +208,29 @@ assert.equal(press('let x^2 be', v => wrap(v, 4, 7, '$'), 4, 7), 'let $[x^2]$ be
 assert.equal(press('let x', v => wrap(v, 5, 5, '$')), false);
 assert.equal(press('let x', v => wrap(v, 4, 5, 'y'), 4, 5), false);
 console.log('Formatted opening, bullets, lists, emphasis keys and wrapping passed');
+
+// A Chinese input method types yen signs. Two start a formula, four a display formula.
+const scope = {};
+runInNewContext(readFileSync('lib/latex-suite.js', 'utf8'), scope);
+const yen = (text, source = false) => press(text.replace('|', ''), view => {
+    if (source) view.dispatch({effects: sourceMode.of(true)});
+    const spec = yenMath(view.state, scope.LatexSuite, new ContextIndex());
+    if (spec) view.dispatch(spec);
+    return Boolean(spec);
+}, text.indexOf('|'));
+for (const [before, after] of [
+    ['由 ¥¥| 得', '由 $|$ 得'], ['￥￥|', '$|$'], ['¥￥|', '$|$'], ['价格 ¥|', false], ['¥|100', false], ['a¥¥¥|', false],
+    ['$¥|$', '$$|$$'], ['$$¥|$$', '$$|$$'], ['$x¥|$ 后', '$x$| 后'], ['$$x¥|$$ 后', '$$x$$| 后'],
+    ['$x¥|y$', false], ['$x¥¥|y$', false], ['$a$¥|$b$', false], ['$a$ ¥¥|', '$a$ $|$'], ['\\$5 ¥¥|', '\\$5 $|$'],
+    ['`¥¥|`', false], ['`$` ¥¥|', '`$` $|$'], ['~~~\n¥¥|\n~~~', false], ['$$\n¥¥|\n$$', false], ['- ¥¥|', '- $|$'],
+    ['~~~js\n¥¥|', false], ['    ¥¥|', false], ['\x60code ¥¥|', false], ['\\¥¥|', false],
+    ['$$\nx¥|$$', '$$\nx$$|'], ['$$\nx¥|\n$$', '$$\nx\n$$|'], ['¥¥¥¥|', '$$|$$'],
+    ['$$\n¥¥|', false], ['$x¥¥|', false], ['$$\n- a\n¥¥|\n$$', false], ['\x60typst: ¥¥|', false]
+]) for (const source of [false, true]) assert.equal(yen(before, source), after, before);
+scope.LatexSuite.configure(undefined, undefined, {entry: false});
+assert.equal(yen('¥¥|'), false);
+assert.equal(yen('$x¥|$'), false);
+console.log('Yen signs from a Chinese input method start and leave formulas');
 
 const tab = key('Tab'), unindent = keys.find(k => k.key === 'Tab').shift;
 for (const source of [false, true]) {

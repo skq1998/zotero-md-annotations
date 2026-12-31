@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.1.5 · Zotero 11.x only
+## v1.2.0-beta.1 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -153,9 +153,56 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 
 ### 基础编辑与预览
 
-1.0 系列保留普通文本、Markdown、LaTeX 和 Typst 的编辑与预览。公式补全移到独立开发分支 [v1.2-completion](https://github.com/skq1998/zotero-md-annotations/tree/v1.2-completion)，本版不包含补全模块、补全按键监听或规则设置页。用 `$…$` 和 `$$…$$` 输入公式。
-
 中文输入法组词期间暂停自动提交和即时预览刷新，确认输入后再恢复。普通连续输入合并预览更新，完成公式或移动光标会优先刷新。仅源码模式跳过 Markdown 解析。草稿和渲染结果均不写入额外的本地缓存文件。
+
+### 公式补全（1.2 测试版）
+
+**默认关闭**。先将一条批注切换到 Markdown。在 **设置 → Mathdown** 开启公式补全，或在右侧分栏、独立窗口点标题栏的 **√x**。此开关对批注弹窗、左侧批注栏、右侧分栏和独立窗口的 Markdown 编辑器一起生效。普通文本、只读预览和输入法组词期间不展开快捷词。
+
+| 在分栏或独立窗口中 | 操作 |
+| --- | --- |
+| 切换补全并接着写 | 点 **√x** 或按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>，保留选区、草稿和撤销记录 |
+| 查找快捷词 | 点 **更多 → 查快捷词** 或按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>，搜索触发词、公式代码或「根号」「偏导」等名称 |
+| 继续编辑 | 在速查窗口按 <kbd>Esc</kbd> 回到刚才的选区 |
+
+Math completion is off by default. In a Markdown annotation, click **√x** in the split or detached editor. Type `mk`, then `ff`, and use Tab to fill the numerator and denominator. Choose **More → Look up snippets** to search the active rules. Esc returns to your selection.
+
+| 输入 | 用途 |
+| --- | --- |
+| `mk`、`dm` | 在 Markdown 正文进入行内公式或独立公式，Tab 跳回正文 |
+| `par` 后按 Tab、`par2`、`parn` | 一阶偏导、二阶偏导、可联动修改阶数的偏导 |
+| `ddt`、`ddx`、`dv` | 对 t、x 求导和可填写的普通导数 |
+| `dint`、`oint`、`iint`、`iiint` | 定积分、闭合积分、二重和三重积分 |
+| `@a`、`@b`、`@W` | α、β、Ω |
+| `x12`、`@a2` | 自动生成下标 `x_{12}`、`\alpha_{2}` |
+| `(a+b)/` 或选中 `a+b` 按 `/` | 把已有表达式放入分子，光标进入分母 |
+| `xhat`、`xbar`、`xvec` | 给前一个变量加帽、横线或箭头，保留已有下标 |
+| `//` 或 `ff` | 分式。按 Tab 从分子跳到分母，再按一次跳出公式模板 |
+| `sq`、`sr`、`cb` | 根号、平方、立方 |
+| `sum`、`int` | 带上下限的求和、积分 |
+| `bra`、`ket`、`brk` | 左矢、右矢、内积 |
+
+在行首、中文或空格后输入 `mk` 或 `dm`，光标进入公式。英文单词、代码及已有公式中不触发。试输入 `mk` → `parn` → `2` → Tab → `f` → Tab → `x` → Tab → Tab。正文中会得到二阶偏导数，最后一次 Tab 回到公式外。
+
+如果想保留刚输入的快捷词，展开后立即按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd>，即可恢复完整的触发词。重做后光标会回到公式内，模板的联动字段和 Tab 顺序也会恢复。粘贴一段公式时不会触发自动补全。
+
+开启「公式入口」后，用中文输入法也能直接写公式。连打两个 `¥` 变成 `$|$`（`|` 是光标），连打四个变成 `$$|$$`。写完后在末尾再打一个 `¥` 跳出公式。半角 ¥ 和全角 ￥ 都可用。单个 `¥`、代码里的 `¥` 不变，按 Ctrl/Cmd+Z 可以恢复成原来的 `¥¥`。
+
+Tab 优先跳到下一个占位符。没有后续占位符时，可以从紧邻的右括号、`\right)`、`\rangle` 等结束符以及公式末尾跳出。输入分式、求和、积分或根号时，配对的圆括号和方括号会自动加上 `\left`、`\right`，也可以最后才补右括号。已有尺寸标记的括号不重复处理。
+
+LaTeX 规则用于 `$…$` 和 `$$…$$`。Typst 规则用于行内 `typst:` 和 Typst 代码块中的数学区。两种语言都可输入希腊字母、偏导、积分和量子态。输入触发词最后一个字符时展开。
+
+在 **设置 → Mathdown** 展开「快捷词规则」，可编辑两组规则。标题旁会显示使用默认规则、已自定义或尚未保存。每行写触发词、空格和替换内容。用 `$0` 标记起点，按 Tab 依次跳到 `$1`、`$2`。例如：
+
+```text
+ff \frac{$0}{$1}$2
+ket \lvert $0\rangle$1
+parn \frac{\partial^{${0:n}} ${1:y}}{\partial ${2:x}^{$0}}$3
+```
+
+同编号占位符共享内容。上例的 `${0:n}` 默认选中 n，输入的新阶数同步写入分母的 `$0`。Tab 离开后停止联动。点击「保存规则」后立即生效。每组规则分别显示状态。保存前可以点「放弃修改」回到上次保存的内容。要重置某组规则，先点「填入默认规则」，再保存。「常用例子」中的规则可以直接加入草稿。设置仅存于本机，不通过 Zotero 或 WebDAV 同步。不会执行用户脚本。
+
+以 `re:` 为开头的触发词可使用受限正则表达式。例如 `re:([a-z])check \check{[[0]]}` 会把公式里的 `xcheck` 替换为 `\check{x}`。`[[0]]` 对应第一个捕获组。每组规则最多 512 条，其中正则最多 32 条。
 
 ### 调度与缓存
 
@@ -163,7 +210,9 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 - 每个主窗口按需创建 1–2 个 Markdown / KaTeX Worker 和 1 个 Typst WASM Worker，空闲 60 秒后释放。相同源码合并计算，丢弃已失效的预览。界面按帧分批更新。
 - 两个预览缓存仅在内存中保存，每个最多 128 项，按源码与结果的字符串长度另设上限。插件不把预览写回批注、PDF 或附件。源码仍由 Zotero 按原有设置同步。下载的 Typst 包缓存在本机配置目录，其他设备需单独下载。插件不更改 WebDAV 设置。
 
-The offline CodeMirror bundle and dependency licenses are included. After editing `editor/`, run `npm ci`, `npm run build` and `node tests/editor.mjs`. Build with `python build.py` or download the XPI from [GitHub Releases](https://github.com/skq1998/zotero-md-annotations/releases/latest).
+The offline CodeMirror bundle and dependency licenses are included. Run `npm ci` once, then `npm test` to rebuild the editor, package the XPI and run the offline tests with Node.js and Python 3. Use `python3 -B tests/check.py` to verify an existing build without repackaging it. The [latest stable release](https://github.com/skq1998/zotero-md-annotations/releases/latest) has a separate download.
+
+在 Linux 上可运行 `python3 -B tests/zotero11.py /path/to/zotero` 实测已构建的 XPI。脚本启动独立的 Zotero 11 进程，使用临时配置、空资料库和生成的 PDF，检查补全默认关闭、分栏开关、联动占位符、中文组词、Tab 跳转、自动保存和预览后的数据库源码。完成后自动清理临时目录。其他平台的手动检查见 [批注回归测试](tests/popup.md)。
 
 ## ⚠️ Maintenance Notice / 维护须知
 
