@@ -1,14 +1,15 @@
 import {commandTree} from './preview.js';
 import {EditorSelection} from '@codemirror/state';
-import {EditorView, keymap} from '@codemirror/view';
-import {indentLess, indentMore} from '@codemirror/commands';
+import {EditorView, ViewPlugin, keymap} from '@codemirror/view';
+import {indentLess, indentMore, isolateHistory} from '@codemirror/commands';
 
 const item = /^(\s*(?:>\s?)*)(?:([-*+])|(\d{1,9})([.)]))(\s+)(\[[ xX]\]\s+)?/;
-const literal = new Set(['FencedCode', 'CodeBlock', 'Formula', 'InlineCode']);
+const code = new Set(['FencedCode', 'CodeBlock', 'InlineCode']);
+const literal = new Set([...code, 'Formula']);
 
-function inside(tree, pos) {
+function inside(tree, pos, names = literal) {
     for (let node = tree.resolveInner(pos, -1); node; node = node.parent) {
-        if (literal.has(node.name) && pos < node.to) return true;
+        if (names.has(node.name) && pos < node.to) return true;
     }
     return false;
 }
@@ -104,7 +105,76 @@ function toggle(mark) {
     };
 }
 
+// The formula mark still open at the end of the text, and where its content starts.
+function openMath(text) {
+    let open = null;
+    for (const {0: mark, index} of text.matchAll(/\\.|`[^`]*`|\$\$?/g)) {
+        if (mark[0] !== '$') continue;
+        if (!open) open = {mark, start: index + mark.length};
+        else if (open.mark === mark) open = null;
+        else if (mark === '$$') open = {mark: '$', start: index + 2};
+    }
+    return open;
+}
+
+// A Chinese input method types a yen sign for "$". Two of them start a formula, two more
+// make it a display formula, and one before the closing mark leaves it.
+export function yenMath(state, field) {
+    const {main, ranges} = state.selection, {doc} = state;
+    if (state.readOnly || ranges.length > 1 || !main.empty) return null;
+    const line = doc.lineAt(main.head), head = main.head - line.from;
+    const before = line.text.slice(0, head), after = line.text.slice(head);
+    const count = /[¥￥]*$/.exec(before)[0].length;
+    if (!count) return null;
+    const tree = commandTree(state, field);
+    if (inside(tree, main.head, code)) return null;
+    const from = main.head - count, open = openMath(before.slice(0, -count));
+    const change = (insert, caret) => ({
+        changes: {from, to: main.head, insert}, selection: {anchor: from + caret},
+        // Undo brings the typed signs back.
+        annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input'
+    });
+    if (open && after.startsWith(open.mark) && count < 3) {
+        const {mark, start} = open, empty = start === head - count;
+        if (mark === '$$') return change('', empty ? 0 : 2);
+        if (!empty) return change('', 1);
+        if (after[1] !== '$') return change('$$', 1);
+    }
+    return count === 2 && !inside(tree, main.head) ? change('$$', 1) : null;
+}
+
+// Input methods may insert the sign as a composition. Only edit the text when it has ended.
+const yenInput = field => ViewPlugin.fromClass(class {
+    constructor(view) {
+        this.view = view;
+        this.clock = view.dom.ownerDocument.defaultView;
+        this.end = () => { this.clock.setTimeout(() => this.apply(), 0); };
+        view.contentDOM.addEventListener('compositionend', this.end);
+    }
+    update(update) {
+        if (!update.docChanged) return;
+        this.typed = false;
+        for (const tr of update.transactions) {
+            if (tr.isUserEvent('input.type')) tr.changes.iterChanges((a, b, c, d, text) => {
+                this.typed = /[¥￥]$/.test(text.toString());
+            });
+        }
+        if (this.typed) Promise.resolve().then(() => this.apply());
+    }
+    apply() {
+        if (!this.typed || this.view.composing) return;
+        this.typed = false;
+        const spec = yenMath(this.view.state, field);
+        if (spec) this.view.dispatch(spec);
+    }
+    destroy() {
+        this.typed = false;
+        this.view.contentDOM.removeEventListener('compositionend', this.end);
+    }
+});
+
 export const writing = field => [
+    yenInput(field),
     keymap.of([
         {key: 'Mod-b', run: toggle('**'), preventDefault: true},
         {key: 'Mod-i', run: toggle('*'), preventDefault: true},
