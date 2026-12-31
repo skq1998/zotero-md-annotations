@@ -4,6 +4,7 @@ import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@co
 import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
 import {continueList, writing} from './commands.js';
 import {completion} from './snippets.js';
+import {snippetFeedback} from './snippet-feedback.js';
 import {labels} from './labels.js';
 
 // A rendered display equation occupies one block for several source lines.
@@ -63,8 +64,9 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
     const language = new Compartment();
     const gutter = new Compartment();
     const shortcuts = new Compartment();
+    const inputExtensions = () => suite ? [completion(suite), snippetFeedback] : [];
     const extensions = enabled => [
-        ...(enabled ? [field, schedulePreview(field, probe), writing(field), shortcuts.of(completion(suite))] : []),
+        ...(enabled ? [field, schedulePreview(field, probe), writing(field), shortcuts.of(inputExtensions())] : []),
         EditorView.contentAttributes.of({'aria-label': enabled ? labels.markdown : labels.plain, spellcheck: 'false'})
     ];
     const view = new EditorView({
@@ -102,7 +104,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             view.contentDOM.addEventListener('compositionend', afterComposition, {once: true});
             return;
         }
-        view.dispatch({effects: shortcuts.reconfigure(completion(suite))});
+        view.dispatch({effects: shortcuts.reconfigure(inputExtensions())});
     }
     return {
         setCompletion(next) {

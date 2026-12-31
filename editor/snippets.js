@@ -13,16 +13,22 @@ function mapField(field, changes) {
 const placeholders = StateEffect.define({
     map: (points, changes) => points.map(p => mapField(p, changes))
 });
+const empty = Object.freeze([]);
 const session = StateField.define({
-    create: () => [],
+    create: () => empty,
     update(queue, tr) {
         const change = tr.effects.find(e => e.is(placeholders));
-        if (change) return change.value;
+        if (change) {
+            const fields = change.value, first = fields[0];
+            // A trailing empty stop is the exit caret, not another field.
+            if (fields.length === 1 && first.anchor === first.head && !first.mirrors.length) return empty;
+            return fields;
+        }
         if (!queue.length || tr.isUserEvent('undo') || tr.isUserEvent('redo') ||
-            tr.isUserEvent('select.pointer')) return [];
+            tr.isUserEvent('select.pointer')) return empty;
         const mapped = tr.docChanged ? queue.map(p => mapField(p, tr.changes)) : queue;
         const cursor = tr.newSelection.main;
-        if (cursor.from < mapped[0].anchor || cursor.to > mapped[0].head) return [];
+        if (cursor.from < mapped[0].anchor || cursor.to > mapped[0].head) return empty;
         return mapped;
     }
 });
@@ -30,8 +36,10 @@ const session = StateField.define({
 // Public view of pending fields for editor feedback. Use document offsets
 // (including empty fields), without exposing mutable session objects.
 export function snippetFields(state) {
+    const pending = state.field(session, false);
+    if (!pending?.length) return empty;
     const points = [];
-    for (const [i, field] of (state.field(session, false) || []).entries()) {
+    for (const [i, field] of pending.entries()) {
         const active = i === 0;
         points.push({from: field.anchor, to: field.head, active, mirror: false});
         for (const {anchor, head} of field.mirrors)
