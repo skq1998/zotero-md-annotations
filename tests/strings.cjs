@@ -18,7 +18,7 @@ scope.Zotero.locale = 'de';
 const chinese = /[\u4e00-\u9fff]/;
 const missing = new Set();
 const check = text => { if (chinese.test(text) && chinese.test(scope.tr(text))) missing.add(text); };
-for (const file of ['bootstrap.js', 'lib/annotation-ui.js', 'lib/diagnostics.js', 'lib/note-window.js', 'lib/split-pane.js', 'editor/labels.js']) {
+for (const file of ['bootstrap.js', 'lib/annotation-ui.js', 'lib/diagnostics.js', 'lib/note-window.js', 'lib/split-pane.js', 'lib/snippets/preferences.js', 'editor/labels.js']) {
     for (const [, literal] of read(file).matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) {
         check(literal);
         if (chinese.test(literal) && file !== 'editor/labels.js') {
@@ -27,8 +27,10 @@ for (const file of ['bootstrap.js', 'lib/annotation-ui.js', 'lib/diagnostics.js'
         }
     }
 }
-const page = read('lib/note.xhtml').replace(/<style>[\s\S]*?<\/style>/, '');
-for (const [, text] of page.matchAll(/>([^<>]+)</g)) check(text.trim());
-for (const [, text] of page.matchAll(/(?:title|aria-label)="([^"]+)"/g)) check(text);
+for (const file of ['lib/note.xhtml', 'lib/snippets/preferences.xhtml']) {
+    const page = read(file).replace(/<style>[\s\S]*?<\/style>/, '');
+    for (const [, text] of page.matchAll(/>([^<>]+)</g)) check(text.trim());
+    for (const [, text] of page.matchAll(/(?:title|aria-label)="([^"]+)"/g)) check(text);
+}
 assert.deepEqual([...missing], []);
 console.log('English interface text is complete');
