@@ -427,9 +427,10 @@ var ZoteroMarkdownAnnotations = {
                     box-sizing: border-box !important; 
                 }
                 .expandable-editor:not(.expanded) .my-markdown-rendered-view { 
-                    max-height: 48px !important; 
+                    max-height: 78px !important; 
+                    padding: 3px 8px;
                     /* Fade a clipped line. Shorter comments end above the gradient. */
-                    mask-image: linear-gradient(#000 32px, transparent 48px);
+                    mask-image: linear-gradient(#000 60px, transparent 78px);
                     overflow: hidden !important; 
                     resize: none !important; 
                 }
@@ -475,6 +476,20 @@ var ZoteroMarkdownAnnotations = {
                     max-width: calc(100% - 20px) !important;
                     translate: var(--md-visible-offset, none);
                 }
+                /* A collapsed card has room for a few lines only. */
+                .expandable-editor:not(.expanded) .my-markdown-rendered-view :is(h1, h2, h3, h4, h5, h6) {
+                    font-size: 1em; margin: 0; padding: 0; border: 0;
+                }
+                .expandable-editor:not(.expanded) .my-markdown-rendered-view :is(p, ul, ol, li, blockquote, pre, table, .katex-display) {
+                    margin-block: 0 !important;
+                }
+                .comment .expandable-editor .editor .md-cm.content.text {
+                    display: block; padding: 0; color: inherit; background: var(--material-background); cursor: text;
+                    min-height: 0; overflow: hidden; user-select: text; box-sizing: border-box;
+                }
+                .preview .md-cm .cm-editor { font-size: 13px; }
+                .preview .md-cm .cm-scroller { line-height: 1.5; }
+                .preview .md-cm .cm-content { padding: 8px 6px 8px 2px; }
                 /* Keep Zotero's inline anchor and the user's preview size intact. */
                 .annotation-popup [contenteditable].md-source-editing {
                     width: 100% !important;
@@ -1067,7 +1082,7 @@ var ZoteroMarkdownAnnotations = {
                     });
                     frame.addEventListener('blur', schedule.auto);
                     frame.addEventListener('keydown', onKey, true);
-                    live.set(node, {host, editor, id, reader, flush, keepEditor() {
+                    live.set(node, {host, editor, id, reader, flush, comment: () => manager._getAnnotationByID(id)?.comment, keepEditor() {
                         // Compare with the reader model, not its re-serialized HTML.
                         return dirty || schedule.composing() || host.contains(doc.activeElement) ||
                             ui.sameComment(manager._getAnnotationByID(id)?.comment, last);
@@ -1482,6 +1497,7 @@ var ZoteroMarkdownAnnotations = {
                 frame.addEventListener('keydown', protectDelete, true);
                 const outer = main ? null : frame.docShell?.chromeEventHandler;
                 outer?.addEventListener('keydown', indentList, true);
+                if (!main) doc.addEventListener('keydown', editCard, true);
                 const state = { sources, intersection, tab, scrolling: false, popups: new Map() };
                 doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
                 doc.addEventListener('visibilitychange', wake);
@@ -1538,6 +1554,7 @@ var ZoteroMarkdownAnnotations = {
                     doc.removeEventListener('focusout', onBlur);
                     frame.removeEventListener('keydown', protectDelete, true);
                     outer?.removeEventListener('keydown', indentList, true);
+                    doc.removeEventListener('keydown', editCard, true);
                     for (const detach of state.popups.values()) detach();
                     intersection.disconnect();
                     resize.disconnect();
@@ -1899,6 +1916,33 @@ var ZoteroMarkdownAnnotations = {
                     }
                 }
             }
+            // Enter on a selected card edits its comment. Zotero would focus the hidden field.
+            const sidebarEditors = new WeakMap();
+            function editCard(event) {
+                if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                const card = event.target;
+                if (!card.matches?.('.annotation')) return;
+                const node = card.querySelector('.comment .content[contenteditable="true"]');
+                if (node?.style.display !== 'none') return;
+                win.setTimeout(() => {
+                    if (!disposed && node.isConnected && card.contains(node.ownerDocument.activeElement)) sidebarEditors.get(node)?.();
+                }, 0);
+            }
+            // Find the formula or the text under the pointer again in the source.
+            function caretHint(view, event) {
+                const formulas = [...view.querySelectorAll('.katex, .md-typst')].filter(f => !f.parentElement.closest('.katex, .md-typst'));
+                const index = formulas.indexOf(event.target.closest('.katex, .md-typst') || event.target.querySelector('.katex, .md-typst'));
+                if (index >= 0) return {index};
+                const doc = view.ownerDocument, point = doc.caretPositionFromPoint(event.clientX, event.clientY);
+                const text = point?.offsetNode;
+                if (text?.nodeType !== 3 || !view.contains(text) || !text.data.trim()) return {};
+                const walker = doc.createTreeWalker(view, 4);
+                let nth = 0;
+                while (walker.nextNode() && walker.currentNode !== text) {
+                    if (!walker.currentNode.parentElement.closest('.katex, .md-typst')) nth += walker.currentNode.data.split(text.data).length - 1;
+                }
+                return {text: text.data, offset: point.offset, nth};
+            }
             function setToggle(button, editing) {
                 if (button) button.innerText = tr(editing ? '预览' : '编辑');
             }
@@ -1973,6 +2017,8 @@ var ZoteroMarkdownAnnotations = {
                         let currentAnnoId = node.id || '';
                         let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
                         const active = live.get(node);
+                        // Zotero collapses a card when another annotation is selected.
+                        if (active?.close && !idChanged && !node.closest('.expandable-editor.expanded')) return active.close();
                         if (active && !idChanged && active.id === node.id && active.keepEditor()) return;
                         let rawHTML = node.innerHTML || '';
 
@@ -2213,30 +2259,57 @@ var ZoteroMarkdownAnnotations = {
                             renderedDiv.addEventListener('click', () => focusSplitEditor(node));
                             return;
                         }
+                        let starting = false;
+                        // The same editor as in the popup. Leaving it brings the preview back.
                         function editSidebar(event) {
-                            if (node.getAttribute('contenteditable') !== 'true' ||
+                            if (node.getAttribute('contenteditable') !== 'true' || starting ||
                                 !node.closest('.expandable-editor.expanded') || choice.disabled) return;
                             // Do not open a second writer over a draft in the same PDF's split pane.
                             if (focusSplitEditor(node)) return;
-                            if (renderedDiv.style.width) node.style.width = renderedDiv.style.width;
-                            if (renderedDiv.style.height) node.style.height = renderedDiv.style.height;
-                            renderedDiv.style.display = 'none';
-                            node.style.display = '';
-                            setToggle(toggleBtn, true);
-                            node.focus({preventScroll: true});
-                            if (doc.activeElement !== node) return;
-                            const selection = viewWin.getSelection();
-                            const point = event && doc.caretPositionFromPoint(event.clientX, event.clientY);
-                            if (point && node.contains(point.offsetNode)) {
-                                selection.collapse(point.offsetNode, point.offset);
-                            } else {
-                                const range = doc.createRange();
-                                range.selectNodeContents(node);
-                                range.collapse(false);
-                                selection.removeAllRanges();
-                                selection.addRange(range);
+                            const hint = event ? caretHint(renderedDiv, event) : {};
+                            if (!live.has(node)) {
+                                if (renderedDiv.style.height) node.style.height = renderedDiv.style.height;
+                                renderedDiv.style.display = 'none';
+                                node.classList.add('md-source-editing');
+                                starting = true;
+                                startLive(node);
+                                starting = false;
+                                setToggle(toggleBtn, true);
                             }
+                            const state = live.get(node);
+                            // Without the editor, Zotero's own field stays usable.
+                            if (!state) return node.classList.remove('md-source-editing');
+                            state.close = previewSidebar;
+                            state.editor.focus(hint);
+                            state.host.addEventListener('focusout', () => win.setTimeout(() => {
+                                // Another application or pane may take the focus for a moment.
+                                if (disposed || live.get(node) !== state || !doc.hasFocus() ||
+                                    state.host.contains(doc.activeElement)) return;
+                                previewSidebar();
+                            }, 0));
                         }
+                        function previewSidebar() {
+                            const state = live.get(node);
+                            state?.flush();
+                            // Show what is stored now. A sync may have changed it, and Zotero updates
+                            // its field later. After a refused save, stopLive() hands out the draft.
+                            const text = state?.comment() ?? getNodeRawText(node);
+                            const {height} = (state?.host || node).style;
+                            stopLive(node);
+                            node.classList.remove('md-source-editing');
+                            node.style.height = renderedDiv.style.height = height;
+                            revisions.delete(node);
+                            renderedDiv.dataset.lastNodeHTML = node.innerHTML;
+                            renderedDiv.dataset.lastRawText = text;
+                            updateRenderedView(text, true);
+                            setToggle(toggleBtn, !text.trim());
+                        }
+                        // An empty comment shows Zotero's field with its placeholder.
+                        node.addEventListener('focus', () => win.setTimeout(() => {
+                            if (!disposed && renderedDiv.isConnected && doc.activeElement === node &&
+                                !getNodeRawText(node).trim()) editSidebar();
+                        }, 0));
+                        sidebarEditors.set(node, () => { if (renderedDiv.isConnected) editSidebar(); });
                         if (toggled) editSidebar();
                         renderedDiv.addEventListener('click', event => {
                             // Let Zotero select collapsed cards and handle multi-select gestures.
@@ -2248,27 +2321,8 @@ var ZoteroMarkdownAnnotations = {
                         toggleBtn.addEventListener('click', (e) => {
                             e.stopPropagation();
                             e.preventDefault();
-                            if (renderedDiv.style.display !== 'none') {
-                                editSidebar();
-                            } else {
-                                let w = node.style.width;
-                                let h = node.style.height;
-                                let currentText = getNodeRawText(node);
-                                renderedDiv.dataset.lastNodeHTML = node.innerHTML;
-                                if (!currentText.trim()) {
-                                    revisions.delete(node);
-                                    renderedDiv.firstElementChild.textContent = '';
-                                    renderedDiv.dataset.lastRawText = currentText;
-                                } else if (renderedDiv.dataset.lastRawText !== currentText) {
-                                    updateRenderedView(currentText, true);
-                                    renderedDiv.dataset.lastRawText = currentText;
-                                }
-                                node.style.display = 'none';
-                                renderedDiv.style.display = 'block';
-                                if (w) renderedDiv.style.width = w;
-                                if (h) renderedDiv.style.height = h;
-                                setToggle(toggleBtn, false);
-                            }
+                            if (renderedDiv.style.display !== 'none') editSidebar();
+                            else previewSidebar();
                         });
                     } catch(err) {}
                 } else {
