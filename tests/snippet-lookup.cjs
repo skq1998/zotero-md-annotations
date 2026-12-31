@@ -21,9 +21,10 @@ assert.deepEqual(triggers(latex, '\\sqrt'), ['sq', 're:([0-9])rt']);
 for (const [name, trigger, other] of [['分式', 'ff', 'ff'], ['fraction', '//', '//'], ['根号', 'sq', 'sq'],
     ['偏导', 'pd', 'pd'], ['partial', 'parn', 'pd'], ['积分', 'int', 'int'], ['箭头', '->', '->']]) {
     assert.ok(triggers(latex, name).includes(trigger), name);
-    assert.ok(name === 'partial' || triggers(typst, name).includes(other), name);
+    assert.ok(triggers(typst, name).includes(other), name);
 }
 for (const rules of [latex, typst]) {
+    assert.ok(triggers(rules, '导数').includes('ddt'));
     const greek = triggers(rules, '希腊');
     assert.ok(greek.length > 30 && greek.every(trigger => trigger.startsWith('@')), greek.join());
     assert.deepEqual(triggers(rules, '不存在的'), []);
