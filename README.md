@@ -1,4 +1,12 @@
-# Zotero Markdown Annotations
+# Mathdown
+
+在 Zotero 的批注、笔记和条目标题中使用 Markdown、LaTeX 和 Typst。原名 Zotero Markdown Annotations。
+
+Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerly Zotero Markdown Annotations.
+
+> 改名不影响使用。插件 ID、更新地址、设置和标签都没有变化，已安装的旧版会照常更新。安装包和仓库仍使用原来的文件名。
+>
+> The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
 ## v1.1.0-beta.4 · Zotero 11.x only
 
