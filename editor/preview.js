@@ -71,11 +71,24 @@ class Formula extends WidgetType {
     }
 }
 
+class Bullet extends WidgetType {
+    eq() { return true; }
+    toDOM(view) {
+        const element = view.dom.ownerDocument.createElement('span');
+        element.className = 'cm-md-bullet';
+        element.textContent = '•';
+        return element;
+    }
+}
+const bullet = Decoration.replace({widget: new Bullet()});
+
 const styles = {StrongEmphasis: 'bold', Emphasis: 'italic', Strikethrough: 'strike', InlineCode: 'code'};
 export const sourceMode = StateEffect.define();
 
-function decorate(tree, state, render, start, end) {
+function decorate(tree, state, render, start, end, active = true) {
     const ranges = [], doc = state.doc;
+    // Before the editor is used, its initial selection does not reveal any markup.
+    const selected = active ? state.selection.ranges : [];
     const hide = (from, to) => {
         if (to > from) ranges.push(Decoration.replace({}).range(from, to));
     };
@@ -85,14 +98,14 @@ function decorate(tree, state, render, start, end) {
     tree.iterate({from: start, to: end, enter(ref) {
         const {from, to, name} = ref;
         if (to <= start || from >= end) return false;
-        const editing = state.selection.ranges.some(r => r.from < to && r.to > from);
+        const editing = selected.some(r => r.from < to && r.to > from);
         if (name === 'Formula' || name === 'InlineCode' || name === 'FencedCode') {
             const source = doc.sliceString(from, to);
             const typst = /^\x60typst:\s*\S/.test(source) ||
                 /^(\x60{3,}|~{3,})typst\s*\n[\s\S]*\n\1$/.test(source);
             if (typst || name === 'Formula') {
                 const block = source.includes('\n') && doc.lineAt(from).from === from && doc.lineAt(to).to === to;
-                const atEdge = block && state.selection.ranges.some(r => r.empty && (r.head === from || r.head === to));
+                const atEdge = block && selected.some(r => r.empty && (r.head === from || r.head === to));
                 if (!editing && !atEdge) {
                     const widget = new Formula(source, block, render);
                     ranges.push(Decoration.replace({widget, block, inclusive: block}).range(from, to));
@@ -104,7 +117,7 @@ function decorate(tree, state, render, start, end) {
         if (name.startsWith('ATXHeading')) {
             // Keep the marker visible on the active line, including an empty heading.
             const line = doc.lineAt(from);
-            const active = state.selection.ranges.some(r => r.from <= line.to && r.to >= line.from);
+            const active = selected.some(r => r.from <= line.to && r.to >= line.from);
             const start = ref.node.firstChild.to;
             const body = start + (doc.sliceString(start, start + 1) === ' ' ? 1 : 0);
             if (active || body >= to) {
@@ -113,6 +126,13 @@ function decorate(tree, state, render, start, end) {
             } else {
                 hide(from, body);
                 mark(body, to, 'h' + name.at(-1));
+            }
+            return;
+        }
+        if (name === 'ListMark') {
+            // Show the character while the caret touches it, so that it can be edited.
+            if (ref.node.parent.parent?.name === 'BulletList' && !selected.some(r => r.from <= to && r.to >= from)) {
+                ranges.push(bullet.range(from, to));
             }
             return;
         }
@@ -152,7 +172,7 @@ function unchanged(set, from, to, add) {
 // to a fence, list or paragraph break may change many subsequent blocks.
 function refreshRanges(value, tree, state, render, changes, edits, mapped) {
     const full = () => Decoration.set(decorate(tree, state, render, 0, tree.length), true);
-    if (!value.tree) return full();
+    if (!value.tree || !value.active) return full();
     const root = tree.topNode, prior = value.tree.topNode;
     const windows = [];
     const back = changes?.invertedDesc;
@@ -196,26 +216,27 @@ function refreshRanges(value, tree, state, render, changes, edits, mapped) {
 // Keep input transactions cheap. Until the next refresh, map the previous
 // decorations and accumulate only the changes since the last parsed document.
 export const refresh = StateEffect.define();
+const activate = StateEffect.define();
 export function preview(render) {
     return StateField.define({
         create(state) {
             const tree = markdown.parse(state.doc.toString());
-            return {tree, selection: state.selection, source: false,
-                ranges: Decoration.set(decorate(tree, state, render, 0, tree.length), true)};
+            return {tree, selection: state.selection, source: false, active: false,
+                ranges: Decoration.set(decorate(tree, state, render, 0, tree.length, false), true)};
         },
         update(value, tr) {
             const mode = tr.effects.find(e => e.is(sourceMode));
             // Reveal hidden markup in the same selection transaction, before
             // Gecko places the native caret. Keep typing and IME work deferred.
             const navigation = tr.selection && !tr.docChanged && !value.changes && !tr.isUserEvent('input');
-            const now = navigation || mode || tr.effects.some(e => e.is(refresh));
+            const now = navigation || mode || tr.effects.some(e => e.is(refresh) || e.is(activate));
             if (!now && !tr.docChanged && !tr.selection) return value;
-            if (mode ? mode.value : value.source) return {source: true, ranges: Decoration.none};
+            if (mode ? mode.value : value.source) return {source: true, active: true, ranges: Decoration.none};
             let changes = value.changes;
             if (tr.docChanged) changes = changes ? changes.composeDesc(tr.changes) : tr.changes.desc;
             const ranges = tr.docChanged ? value.ranges.map(tr.changes) : value.ranges;
             if (!now) {
-                return {tree: value.tree, selection: value.selection, changes, ranges, dirty: true, source: false};
+                return {tree: value.tree, selection: value.selection, changes, ranges, dirty: true, source: false, active: value.active};
             }
             let tree = value.tree;
             const edits = [];
@@ -224,7 +245,7 @@ export function preview(render) {
                 const fragments = tree ? TreeFragment.applyChanges(TreeFragment.addTree(tree), edits) : [];
                 tree = markdown.parse(tr.newDoc.toString(), fragments);
             }
-            return {tree, selection: tr.state.selection, source: false,
+            return {tree, selection: tr.state.selection, source: false, active: true,
                 ranges: refreshRanges(value, tree, tr.state, render, changes, edits, ranges)};
         },
         provide: field => EditorView.decorations.from(field, v => v.ranges)
@@ -240,6 +261,10 @@ export function schedulePreview(field, probe) {
                 this.composing = true;
                 this.clock.clearTimeout(this.timer);
             };
+            this.focus = () => {
+                if (view.state.field(field, false)?.active === false) view.dispatch({effects: activate.of(null)});
+            };
+            view.contentDOM.addEventListener('focus', this.focus);
             this.end = () => {
                 this.composing = false;
                 this.schedule(0);
@@ -269,6 +294,7 @@ export function schedulePreview(field, probe) {
         }
         destroy() {
             this.clock.clearTimeout(this.timer);
+            this.view.contentDOM.removeEventListener('focus', this.focus);
             this.view.contentDOM.removeEventListener('compositionstart', this.start, true);
             this.view.contentDOM.removeEventListener('compositionend', this.end, true);
         }

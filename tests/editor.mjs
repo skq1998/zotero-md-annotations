@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {EditorState} from '@codemirror/state';
 import {preview, sourceMode, refresh} from '../editor/preview.js';
+import {continueList, writing} from '../editor/commands.js';
+import {EditorView, keymap} from '@codemirror/view';
 
 const extension = preview(() => {});
 const source = [
@@ -116,10 +118,12 @@ function snapshot(s) {
     }
     return result;
 }
+// A new editor hides all markup until it is used.
+const fresh = (doc, selection) => EditorState.create({doc, selection, extensions: [extension]})
+    .update({effects: refresh.of(null)}).state;
 function compareFresh() {
     view();
-    const fresh = EditorState.create({doc: state.doc, selection: state.selection, extensions: [extension]});
-    assert.deepEqual(snapshot(state), snapshot(fresh));
+    assert.deepEqual(snapshot(state), snapshot(fresh(state.doc, state.selection)));
 }
 update({changes: {from: middle, insert: '\n~~~\n'}});
 compareFresh();
@@ -142,9 +146,7 @@ for (const anchor of [nav.indexOf('Title'), nav.indexOf('xyz'), nav.indexOf('$$'
     nav.lastIndexOf('$$') + 2, nav.length]) {
     update({selection: {anchor}, userEvent: 'select'});
     assert.ok(!state.field(extension).dirty);
-    assert.deepEqual(snapshot(state), snapshot(EditorState.create({
-        doc: nav, selection: {anchor}, extensions: [extension]
-    })));
+    assert.deepEqual(snapshot(state), snapshot(fresh(nav, {anchor})));
     if (anchor === nav.indexOf('Title')) assert.ok(view().classes.includes('cm-md-heading-marker'));
     if (anchor === nav.indexOf('xyz')) assert.ok(!view().widgets.includes('$xyz$'));
     if (anchor === nav.indexOf('$$') || anchor === nav.lastIndexOf('$$') + 2)
@@ -152,3 +154,54 @@ for (const anchor of [nav.indexOf('Title'), nav.indexOf('xyz'), nav.indexOf('$$'
 }
 assert.equal(view().widgets.length, 2);
 console.log('Single-transaction navigation and formula edges passed');
+
+// Opening a note shows it formatted, even where the initial selection is.
+for (const doc of ['## Title', '$$\nx^2\n$$\n\ntext', '- item']) {
+    state = EditorState.create({doc, extensions: [extension]});
+    const opened = snapshot(state);
+    assert.ok(!view().classes.includes('cm-md-heading-marker'));
+    if (doc[0] !== '#') assert.equal(view().widgets.length, 1);
+    update({selection: {anchor: 0}});
+    assert.notDeepEqual(snapshot(state), opened);
+}
+// Bullets are drawn except where they are edited. Numbers stay.
+state = EditorState.create({doc: '- a\n- b\n\n1. c\n\n~~~\n- d\n~~~', extensions: [extension]});
+assert.deepEqual(view().widgets, ['-', '-']);
+update({selection: {anchor: 5}});
+assert.deepEqual(view().widgets, ['-']);
+update({selection: {anchor: 7}});
+assert.deepEqual(view().widgets, ['-', '-']);
+
+const press = (doc, run, anchor = doc.length, head = anchor) => {
+    const editor = {composing: false, state: EditorState.create({doc, selection: {anchor, head}, extensions: [extension]}),
+        dispatch: spec => { editor.state = (spec.state ? spec : editor.state.update(spec)).state; }};
+    const handled = run(editor);
+    const {from, to} = editor.state.selection.main;
+    const text = editor.state.doc.toString();
+    return handled && text.slice(0, from) + (from === to ? '|' : '[' + text.slice(from, to) + ']') + text.slice(to);
+};
+const enter = editor => continueList(editor, extension);
+for (const [before, after] of [
+    ['- 一', '- 一\n- |'], ['  * a', '  * a\n  * |'], ['9. a', '9. a\n10. |'], ['1) a', '1) a\n2) |'],
+    ['- [x] done', '- [x] done\n- [ ] |'], ['> - a', '> - a\n> - |'], ['- a\n- ', '- a\n|'], ['  - ', '- |'],
+    ['text', false], ['-no', false], ['~~~\n- a', false]
+]) assert.equal(press(before, enter), after, before);
+assert.equal(press('- ab', enter, 3), '- a\n- |b');
+assert.equal(press('- ab', enter, 0), false);
+
+const keys = EditorState.create({extensions: [writing]}).facet(keymap).flat();
+const key = name => keys.find(k => k.key === name).run;
+const bold = key('Mod-b'), italic = key('Mod-i');
+for (const [run, doc, from, to, after] of [
+    [bold, 'a b c', 2, 3, 'a **[b]** c'], [bold, 'a **b** c', 4, 5, 'a [b] c'], [italic, 'a **b** c', 4, 5, 'a ***[b]*** c'],
+    [italic, 'a ***b*** c', 5, 6, 'a **[b]** c'], [italic, '*b*', 1, 2, '[b]'], [bold, 'a b c', 1, 4, 'a **[b]** c'],
+    [bold, '', 0, 0, '**|**'], [bold, '****', 2, 2, '|']
+]) assert.equal(press(doc, run, from, to), after, doc);
+assert.equal(press('text', key('Tab')), false);
+assert.equal(press('- a', key('Tab')), '  - a|');
+
+const [wrap] = EditorState.create({extensions: [writing]}).facet(EditorView.inputHandler);
+assert.equal(press('let x^2 be', v => wrap(v, 4, 7, '$'), 4, 7), 'let $[x^2]$ be');
+assert.equal(press('let x', v => wrap(v, 5, 5, '$')), false);
+assert.equal(press('let x', v => wrap(v, 4, 5, 'y'), 4, 5), false);
+console.log('Formatted opening, bullets, lists, emphasis keys and wrapping passed');
