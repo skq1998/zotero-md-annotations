@@ -58,12 +58,12 @@ async function run() {
         windowState: 0, STATE_NORMAL: 0, innerWidth: 550, innerHeight: 470, screenX: 10, screenY: 40
     };
     const quotes = [];
-    const hooks = {ready() {}, renderQuote(element, source) { quotes.push(source); }, mount(doc, host, initial, changed, plain, probe, showNumbers) {
+    const hooks = {ready(refresh) { controls.refreshQuote = refresh; }, renderQuote(element, source) { quotes.push(source); }, mount(doc, host, initial, changed, plain, probe, showNumbers) {
         controls.numbered = showNumbers;
         assert.equal(plain, !annotation.tags.some(tag => tag.name === '#md'));
         text = initial;
         edit = value => { text = value; changed(); };
-        return {focus() {}, text: () => text, setSource() {},
+        return {focus() {}, text: () => text, setSource(enabled) { controls.sourceOnly = enabled; },
             setLineNumbers(enabled) { controls.numbered = enabled; },
             setMarkdown(enabled) { plain = !enabled; controls.plain = plain; }};
     }};
@@ -237,12 +237,17 @@ async function run() {
     assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md', '#md-note']);
     controls.source.onclick();
     assert.equal(controls.source['aria-pressed'], 'true');
+    assert.equal(controls.sourceOnly, true);
+    controls.source.onclick();
+    assert.equal(controls.sourceOnly, false);
+    assert.equal(controls.source['aria-pressed'], 'false');
+    controls.source.onclick();
     controls.markdown.onclick();
     assert.equal(controls.mode.hidden, true);
     assert.equal(controls.plain, true);
     assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md-note']);
     controls.markdown.onclick();
-    assert.equal(controls.live['aria-pressed'], 'true');
+    assert.equal(controls.source['aria-pressed'], 'false');
     assert.equal(timers.size, 0);
     listeners.unload();
     annotation.type = 'highlight';
@@ -255,7 +260,8 @@ async function run() {
     assert.equal(controls.quote.child.textContent, 'original quote');
     assert.equal(quotes.length, 0);
     annotation.text = 'energy $E=mc^2$';
-    listeners.focus();
+    controls.refreshQuote();
+    assert.deepEqual(quotes, ['energy $E=mc^2$']);
     listeners.focus();
     assert.deepEqual(quotes, ['energy $E=mc^2$']);
     // Turning Markdown off and on again renders the unchanged text once more.

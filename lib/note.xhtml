@@ -36,12 +36,9 @@
     #page { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
     #markdown, #status { margin-inline-start: auto; }
     #markdown { font-weight: 600; }
-    #lineNumbers[aria-pressed="true"], #markdown[aria-pressed="true"] { color: var(--accent); border-color: transparent;
+    #source[aria-pressed="true"], #lineNumbers[aria-pressed="true"], #markdown[aria-pressed="true"] { color: var(--accent); border-color: transparent;
       background: color-mix(in srgb, var(--accent) 16%, transparent); }
-    #mode { display: flex; padding: 2px; border-radius: 7px; background: color-mix(in srgb, CanvasText 9%, transparent); }
     #mode[hidden] { display: none; }
-    #mode button { padding: 2px 10px; border: 1px solid transparent; border-radius: 5px; background: transparent; }
-    #mode button[aria-pressed="true"] { background: light-dark(#fff, #55555c); box-shadow: 0 1px 2px #0003; }
     #menu { position-area: bottom span-left; inset: auto; margin: 4px 0; padding: 4px; border-radius: 8px; color: CanvasText; background: Canvas;
       border: 1px solid color-mix(in srgb, currentColor 18%, transparent); box-shadow: 0 4px 16px #0003; }
     #menu button { display: block; width: 100%; text-align: start; white-space: nowrap; border-color: transparent; }
@@ -74,7 +71,6 @@
     </nav>
     <button id="markdown" aria-pressed="false">MD</button>
     <div id="mode" role="group" aria-label="显示方式">
-      <button id="live" aria-pressed="true">预览</button>
       <button id="source" aria-pressed="false">源码</button>
     </div>
     <button id="lineNumbers" class="icon" aria-pressed="false" aria-label="行号">

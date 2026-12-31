@@ -92,6 +92,8 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             plain = !enabled;
         },
         setSource(enabled) {
+            // Consume pending DOM input before replacing formula decorations.
+            if (!view.composing) view.observer.forceFlush();
             view.dispatch({effects: sourceMode.of(enabled), scrollIntoView: true});
             view.focus();
         },
