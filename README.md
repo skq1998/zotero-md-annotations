@@ -1,6 +1,14 @@
-# Zotero Markdown Annotations
+# Mathdown
 
-## v1.1.1-beta.1 · Zotero 11.x only
+在 Zotero 的批注、笔记和条目标题中使用 Markdown、LaTeX 和 Typst。原名 Zotero Markdown Annotations。
+
+Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerly Zotero Markdown Annotations.
+
+> 改名不影响使用。插件 ID、更新地址、设置和标签都没有变化，已安装的旧版会照常更新。安装包和仓库仍使用原来的文件名。
+>
+> The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
+
+## v1.1.1-beta.2 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -65,6 +73,16 @@ PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅�
 - 修改后的原文由 Zotero 保存和同步，导出批注、从批注创建笔记时使用的也是修改后的文本。
 
 To render formulas in highlighted text, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
+
+### 条目标题中的公式
+
+标题中写成 `$…$`、`$$…$$` 或 `\(…\)` 的 LaTeX 公式会直接显示为公式，可与 Zotero 支持的 `<i>`、`<b>`、`<sub>`、`<sup>` 混用。条目列表、阅读器标签页和右侧面板顶部的标题都会渲染。
+
+- 只改变显示，不改动条目数据。点击右侧面板顶部的标题会露出源码，可以直接编辑。
+- 「信息」栏的标题字段始终显示源码。引用对话框、参考文献和导出仍使用原标题，Word 中不会出现渲染后的公式。
+- `$5 to $10` 这样的金额和无法识别的公式保持原样。
+
+LaTeX formulas in item titles are shown rendered in the item list, reader tabs and the item pane header. The stored title, citations and exports are unchanged.
 
 ### 拖到 Zotero 笔记
 
