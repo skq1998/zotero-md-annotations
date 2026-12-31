@@ -55,6 +55,9 @@ const expected = [
 assert.deepEqual(flow([126.5, 102], [113, 78]), expected);
 assert.deepEqual(flow([113, 78], [126.5, 102]), expected);
 assert.deepEqual(flow([124, 102], [146, 101]), [[125, band(100)[0], 145, band(100)[1]]]);
+// Letters inside a word can be reached, and an edge that was chosen is kept.
+assert.deepEqual(flow([125, 102], [135.4, 101]), [[125, band(100)[0], 135, band(100)[1]]]);
+assert.deepEqual(flow([130, 102], [145, 101]), [[130, band(100)[0], 145, band(100)[1]]]);
 assert.equal(ui.flowRects(rows, [300, 100], [310, 80]), null);
 assert.equal(ui.flowRects(rows, [120, 60], [310, 80]), null);
 
@@ -82,6 +85,8 @@ assert.deepEqual(plain(ui.flowRects(page, [101, 166], [119, 134])).map(r => [r[0
 
 const container = {style: {}};
 const listeners = {};
+let frames = [], renders = [];
+const nextFrame = () => { for (const callback of frames.splice(0)) callback?.(); };
 const saved = [];
 class View {
     _tool = {type: 'highlight', color: '#ffd400'};
@@ -91,6 +96,8 @@ class View {
     _iframeWindow = {
         PDFViewerApplication: {pdfViewer: {_pages: {2: {viewport: {viewBox: [0, 0, 600, 800]}}}}},
         document: {getElementById: () => container},
+        requestAnimationFrame: callback => frames.push(callback),
+        cancelAnimationFrame(id) { frames[id - 1] = null; },
         addEventListener(name, listener) { listeners[name] = listener; },
         removeEventListener(name) { delete listeners[name]; }
     };
@@ -100,7 +107,7 @@ class View {
     pointerEventToAltPosition({at}) { return {rects: [[...at, ...at]]}; }
     _getPageAnnotations() { return this._annotations.slice(); }
     _getPageLabel() { return 'iii'; }
-    _render() {}
+    _render(pages) { renders.push(plain(pages)); }
     getViewPoint([x, y]) { return [x, 800 - y]; }
     _pages = [2].map(pageIndex => Object.assign(Object.create({ native: [],
         _getViewPoint: ([x, y]) => [x, 800 - y],
@@ -126,7 +133,12 @@ view._tool.type = 'underline';
 function draw(from, to) {
     view.action = actionFor(from);
     view.updateCursor(view.action);
+    listeners.pointermove({at: from});
     listeners.pointermove({at: to});
+    assert.equal(frames.length, 1);
+    renders = [];
+    nextFrame();
+    assert.ok(renders.length <= 1 && renders.every(pages => pages.join() === '2'));
     if (view.action.triggered) {
         assert.equal(view._getPageAnnotations(2)[0].type, view._tool.type);
         assert.equal(view._getPageAnnotations(1).length, 0);
@@ -159,13 +171,17 @@ enabled = false;
 const mark = {id: 'A', type: 'underline', text: '', position: {pageIndex: 2, rects: expected}};
 const actionOf = (annotation, at = [0, 0]) => view.getSelectedAnnotationAction(annotation, {pageIndex: 2, rects: [[...at, ...at]]});
 view._annotations = [mark];
-for (const [handle, to, rects] of [
-    [[115, 78], [146, 90], [expected[0], [100, band(88)[0], 140, band(88)[1]]]],
-    [[125, 102], [101, 90], [[100, band(88)[0], 165, band(88)[1]], expected[2]]]
+for (const [handle, to, rects, [index, side, x]] of [
+    [[115, 78], [146, 90], [expected[0], [100, band(88)[0], 140, band(88)[1]]], [1, 2, 146]],
+    [[125, 102], [101, 90], [[100, band(88)[0], 165, band(88)[1]], expected[2]], [0, 0, 101]]
 ]) {
     view.action = actionOf(mark, handle);
     listeners.pointermove({at: to});
-    assert.deepEqual(plain(view._getPageAnnotations(2)[0].position.rects), rects);
+    nextFrame();
+    // The end follows the pointer and finds the letters when it is released.
+    const dragged = rects.map(rect => [...rect]);
+    dragged[index][side] = x;
+    assert.deepEqual(plain(view._getPageAnnotations(2)[0].position.rects), dragged);
     listeners.pointerup({at: to});
     assert.equal(view.action.type, 'resize');
     assert.equal(view.action.annotation.id, 'A');
@@ -233,7 +249,9 @@ assert.deepEqual([items.filter(i => i.kind === 'circle').length, items.filter(i 
 paper._pushRangeGrippers(items, [region, mark]);
 assert.deepEqual(plain(paper.native.map(a => a.type)), ['underline']);
 
+listeners.pointermove({at: [0, 0]});
 restore();
+assert.ok(!frames.some(Boolean));
 assert.equal(Object.hasOwn(paper, '_pushHighlight'), false);
 assert.deepEqual(listeners, {});
 assert.equal(view.getActionAtPosition, View.prototype.getActionAtPosition);
