@@ -40,4 +40,3 @@ function samples(type) {
     return output;
 }
 module.exports = {read, LatexSuite, examples, samples};
-
