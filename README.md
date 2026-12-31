@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.2.0-beta.1 · Zotero 11.x only
+## v1.2.0 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -155,7 +155,7 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 
 中文输入法组词期间暂停自动提交和即时预览刷新，确认输入后再恢复。普通连续输入合并预览更新，完成公式或移动光标会优先刷新。仅源码模式跳过 Markdown 解析。草稿和渲染结果均不写入额外的本地缓存文件。
 
-### 公式补全（1.2 测试版）
+### 公式补全 / Math completion
 
 **默认关闭**。先将一条批注切换到 Markdown。在 **设置 → Mathdown** 开启公式补全，或在右侧分栏、独立窗口点标题栏的 **√x**。此开关对批注弹窗、左侧批注栏、右侧分栏和独立窗口的 Markdown 编辑器一起生效。普通文本、只读预览和输入法组词期间不展开快捷词。
 
@@ -299,6 +299,13 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.2.0
+
+- 新增可选的 LaTeX 和 Typst 公式补全，默认关闭。在「设置 → Mathdown」或分栏、独立窗口的 **√x** 开启后，所有 Markdown 批注编辑器都可使用。
+- 输入 `mk` 或 `¥¥` 进入行内公式，输入 `dm` 或 `¥¥¥¥` 进入独立公式，也支持全角 `￥`。提供自动下标、分式、后缀修饰、括号大小调整、微积分和量子态模板。
+- 模板标出当前字段、联动位置和下一个输入位置。用 Tab 跳转，撤销可恢复完整触发词，重做会恢复光标与联动字段。中文输入法确认候选词后再更新联动内容。
+- 可按触发词、公式代码或中英文名称查找快捷词。LaTeX 和 Typst 规则可分别编辑、校验和恢复默认值，支持受限正则表达式。自定义规则只保存在本机。
 
 ### v1.1.5
 
