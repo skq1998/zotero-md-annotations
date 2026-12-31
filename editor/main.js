@@ -108,10 +108,15 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
                 if (hint.index >= 0) {
                     let index = 0;
                     view.state.field(field).ranges.between(0, source.length, (from, to, deco) => {
-                        if (deco.spec.widget && index++ === hint.index) position = from + deco.spec.widget.offset;
+                        if (deco.spec.widget?.source && index++ === hint.index) position = from + deco.spec.widget.offset;
                     });
                 } else if (hint.text) {
-                    const start = source.indexOf(hint.text);
+                    let start = source.indexOf(hint.text);
+                    for (let i = hint.nth || 0; i > 0 && start >= 0; i--) {
+                        const next = source.indexOf(hint.text, start + hint.text.length);
+                        if (next < 0) break;
+                        start = next;
+                    }
                     if (start >= 0) position = start + hint.offset;
                 }
                 view.dispatch({selection: {anchor: position}, scrollIntoView: true});
