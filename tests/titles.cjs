@@ -34,7 +34,9 @@ assert.equal(title(), source);
 item.annotationType = 'note';
 item.hasTag = () => false;
 assert.equal(title(), source);
-item.getTags = () => []; // Markdown is on by default.
+item.getTags = () => [];
+assert.equal(title(), source);
+item.getTags = () => [{tag: '#md'}];
 assert.equal(title().replace(/ +/g, ' '), 'One · p. iv');
 restore();
 item.hasTag = () => true;

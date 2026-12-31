@@ -1,29 +1,25 @@
 # Zotero Markdown Annotations
 
-## v1.1.0 · Zotero 11.x only
+## v1.1.1-beta.1 · Zotero 11.x only
 
-本版仅支持 Zotero 11。批注默认按 Markdown 显示，可以逐条关闭。
+本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
 ### 界面语言 / Interface language
 
 界面跟随 Zotero 的语言设置，中文环境显示中文，其他语言显示英文。
 
-The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Annotations are shown as Markdown by default. Use the Markdown icon to turn Markdown off, Edit / Preview in the sidebar, or Source in the editor, and double-click an annotation to edit alongside the PDF. Use the pop-out arrow to open a separate window.
+The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Annotations use plain text by default. Click M↓ to enable Markdown. Double-click an annotation to open a centered window or click the split icon in its popup to edit beside the PDF.
 
 ### PDF 弹窗编辑
 
-所有批注默认按 Markdown 显示，不需要添加标签，正文也不会改动。点击批注或展开阅读器侧栏卡片，标题栏右侧的 **M↓** 图标是这一条批注的 Markdown 开关，左栏用「编辑 / 预览」，小窗用「源码」切换显示方式。
+点击批注或展开阅读器侧栏卡片，点标题栏的 **M↓** 启用 Markdown。开启时记录 `#md`，关闭时记录 `#md-off`。开关标签随 Zotero 同步，批注正文保持原样。
 
-- 关闭后显示 Zotero 原生文本，并在这条批注上记录标签 `#md-off`。再次打开时移除该标签。
-- 用 Zotero 自带的粗体、斜体、上标或下标写成的评论默认保持原样，打开后记录标签 `#md`。
-- 旧版留下的 `#md` 仍然有效，不必清理。阅读器的批注卡片不显示这两个标签，标签选择器中仍可以看到。
-
-标签随 Zotero 数据同步。另一台电脑安装本插件并完成同步后即可识别，无需重新设置。WebDAV 附件设置不变。共享文库的成员也能看到标签。旧版插件只认识 `#md`，请在各台电脑上一起升级。
+从 v1.1.0 升级时，已有 `#md` 的批注会继续渲染。以前依赖默认渲染、没有标签的批注会显示为普通文本，需要时点一次 M↓ 即可恢复排版。
 
 启用 MD 后，PDF 小窗、右侧分栏和独立窗口默认进入 CodeMirror 6 即时渲染编辑模式。单区即时渲染模式下，点击公式或将光标移入标记内部可查看源码，光标移出后恢复排版。点「源码」可显示全部标记，再点一次「源码」切回即时渲染。两种模式共享选区和撤销历史。阅读器左侧展开批注后，点「编辑」或单击评论正文、公式即可编辑 Markdown 源码，点「预览」恢复排版。同一条批注已在右侧分栏打开时，点击正文会聚焦分栏，避免两处同时修改。
 
 - 即时渲染覆盖常见标题、粗体、斜体、删除线、链接文字、行内代码、LaTeX 公式、行内 Typst 和 Typst 代码块。表格等其他语法在编辑时保留源码，可在左栏查看完整预览。含缺失包的 Typst 内容可能触发下文说明的自动下载。
-- 滚动当前 PDF 正文会自动关闭小弹窗。滚动编辑区、公式或另一分栏不会触发关闭。需要翻页对照时，可点 **四角放大图标** 转到独立窗口。批注评论只保存源码。
+- 滚动当前 PDF 正文会自动关闭小弹窗。滚动编辑区、公式或另一分栏不会触发关闭。需要翻页对照时，可点 **分栏图标** 在右侧编辑。批注评论只保存源码。
 
 ### 草稿和保存
 
@@ -86,11 +82,11 @@ Annotations with Markdown turned on turn into formatted text and native formulas
 
 ### PDF 分栏和独立窗口
 
-单击批注打开小窗，双击可编辑批注打开右侧编辑栏。阅读与笔记各自滚动。单击另一条批注可以对照阅读，双击另一条则在保存当前笔记后切换。每个 PDF 标签页有自己的分栏。
+单击批注打开小窗，双击可编辑批注打开居中的独立窗口。点击小窗标题栏的分栏图标可在右侧编辑。阅读与笔记各自滚动。每个 PDF 标签页有自己的分栏。
 
 拖动分隔线调整宽度，或聚焦分隔线后按左右方向键微调。双击分隔线恢复默认 40%。宽度比例保存在本机，不随文库同步。窄窗口会限制可用宽度。
 
-点击分栏右上角的 ↗ 可将当前笔记移到独立窗口，点击 × 收起分栏。小窗的四角图标仍可直接打开独立窗口。将 PDF 标签页移动到其他窗口时分栏会收起，可再次双击打开。
+点击分栏右上角的 ↗ 可将当前笔记移到独立窗口，点击 × 收起分栏。将 PDF 标签页移动到其他窗口时分栏会收起，可再次点击分栏图标打开。
 
 - 点击分栏或独立窗口右上方的 **M↓** 切换普通文本和 Markdown。图标高亮表示已开启，旁边的「源码」只切换显示方式。切换时会一起保存当前草稿和标签，保留光标与撤销历史，以及 `#md-note` 和其他标签。
 - 关闭 Markdown 时，独立窗口可直接输入并保存普通文本，不启用公式渲染。
@@ -99,7 +95,7 @@ Annotations with Markdown turned on turn into formatted text and native formulas
 - 开启 Markdown 的批注支持即时渲染和仅源码。通过阅读器保存原批注，不创建额外条目。若原 PDF 被关闭或正文在别处改动，注意窗口底部的保存提示，必要时先复制未保存的内容。
 - 有未保存的修改时，底部会出现 **保存** 按钮，点击可立即提交。底部的“已保存”表示本机 Zotero 已确认正文，云同步进度由 Zotero 管理。
 - 关闭独立窗口时会先尝试保存。如果保存一直没有响应，再点一次关闭可跳过等待。可选择「继续编辑」，或先复制草稿，再点「放弃未保存的更改并关闭」。这不会撤回已提交给 Zotero 的修改。
-- 正常关闭时记住普通窗口的位置、宽度和高度。布局保存在本机，不随文库同步。
+- 正常关闭时记住窗口宽度和高度。新窗口在当前阅读器上居中。布局保存在本机，不随文库同步。
 
 ### 行号和光标
 
@@ -113,7 +109,7 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 
 ### 本机性能诊断
 
-1. 双击 PDF 批注打开分栏，在右上角「⋯」菜单中点「开启诊断」。默认关闭，只记录这个窗口。
+1. 双击 PDF 批注打开独立窗口，在右上角「⋯」菜单中点「开启诊断」。默认关闭，只记录这个窗口。
 2. 正常编辑一两分钟。建议试试中文输入、公式、停笔自动保存，再切到「源码」输入一段。切回 PDF 时暂停长帧统计。
 3. 点「导出 JSON」自动停止并选择保存位置。也可以先点「停止诊断」再导出。取消保存后可以重试。重新诊断或关闭窗口会清空上次记录，请先导出。
 
@@ -215,7 +211,7 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
    打开 Zotero，进入 `工具 -> 附加组件`。
 3. Click the gear icon and select `Install Add-on From File...`, then choose the downloaded `.xpi`.
    点击右上角齿轮图标，选择 `从文件安装附加组件...`，选择下载的 `.xpi` 文件即可。
-4. Select an annotation and click the text or a formula to edit in place. The expand icon opens a separate editor window.
+4. Select an annotation and click the text or a formula to edit in place. The split icon opens the right pane.
    在 PDF 批注中单击正文或公式即可编辑。
 
 ## Automatic updates / 自动更新

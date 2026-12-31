@@ -61,7 +61,7 @@ async function run() {
     const quotes = [];
     const hooks = {ready(refresh) { controls.refreshQuote = refresh; }, renderQuote(element, source) { quotes.push(source); }, mount(doc, host, initial, changed, plain, probe, showNumbers) {
         controls.numbered = showNumbers;
-        assert.equal(plain, annotation.tags.some(tag => tag.name === '#md-off'));
+        assert.equal(plain, !annotation.tags.some(tag => tag.name === '#md'));
         text = initial;
         edit = value => { text = value; changed(); };
         return {focus() {}, text: () => text, setSource(enabled) { controls.sourceOnly = enabled; },
@@ -71,8 +71,14 @@ async function run() {
     for (const script of ['strings.js', 'annotation-ui.js', 'note-window.js']) {
         vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', script), 'utf8'), context);
     }
+    Object.assign(context.win, {outerWidth: 1000, outerHeight: 600, screenX: 100, screenY: 50});
+    assert.match(context.windowFeatures(), /width=640,height=510,left=280,top=95/);
+    delete context.win.outerWidth;
+    delete context.win.outerHeight;
+    delete context.win.screenX;
+    delete context.win.screenY;
     context.remember(child);
-    assert.match(context.windowFeatures(), /width=550,height=470,left=10,top=40/);
+    assert.match(context.windowFeatures(), /width=550,height=470,left=425,top=240/);
     context.setup(child, reader, 'A', hooks);
     assert.equal(controls.numbered, true);
     controls.lineNumbers.onclick();
@@ -205,7 +211,7 @@ async function run() {
     assert.ok(removed && switched);
     assert.equal(persisted, 'split draft');
     listeners.unload();
-    for (const tags of [[{name: '#md-off'}], [{name: '#md-note'}, {name: '#md-off'}]]) {
+    for (const tags of [[], [{name: '#md-off'}], [{name: '#md-note'}, {name: '#md-off'}]]) {
         annotation.tags = tags;
         persisted = annotation.comment = '';
         const before = writes;
@@ -236,7 +242,7 @@ async function run() {
     assert.equal(controls.plain, false);
     assert.equal(controls.mode.hidden, false);
     assert.equal(controls.markdown['aria-pressed'], 'true');
-    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md-note']);
+    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md', '#md-note']);
     controls.source.onclick();
     assert.equal(controls.source['aria-pressed'], 'true');
     assert.equal(controls.sourceOnly, true);
@@ -290,11 +296,11 @@ async function run() {
     controls.save.onclick();
     assert.equal(persisted, '**comment**');
     assert.equal(annotation.text, 'original quote');
-    assert.deepEqual(annotation.tags, []);
+    assert.deepEqual(annotation.tags.map(t => t.name), ['#md']);
     controls.markdown.onclick();
     assert.deepEqual(annotation.tags.map(t => t.name), ['#md-off']);
     controls.markdown.onclick();
-    assert.deepEqual(annotation.tags, []);
+    assert.deepEqual(annotation.tags.map(t => t.name), ['#md']);
     annotation.comment = 'external';
     controls.markdown.onclick();
     assert.equal(controls.markdown['aria-pressed'], 'true');

@@ -25,17 +25,17 @@ const context = {
 vm.runInNewContext(source.slice(source.indexOf('function toggleMarkdown('),
     source.indexOf('function toolbarFor(')), context);
 for (const node of [popup, sidebar]) {
-    for (const enabled of [false, true]) {
+    for (const enabled of [true, false]) {
         internal._enableAnnotationDeletionFromComment = true;
         context.toggleMarkdown(node);
         assert.deepEqual(calls.shift(), [node, node === popup, enabled]);
         assert.equal(internal._enableAnnotationDeletionFromComment, false);
-        assert.equal(annotation.tags.map(tag => tag.name).join(), enabled ? 'other' : 'other,#md-off');
+        assert.equal(annotation.tags.map(tag => tag.name).join(), enabled ? 'other,#md' : 'other,#md-off');
     }
 }
 live.set(popup, {flush: () => false});
 context.toggleMarkdown(popup);
-assert.equal(annotation.tags.length, 1);
+assert.equal(annotation.tags.length, 2);
 live.clear();
 manager.updateAnnotations = () => {}; // Rejected tag change
 context.toggleMarkdown(popup);
@@ -44,16 +44,16 @@ context.toggleMarkdown(popup);
 assert.equal(calls.length, 0);
 console.log('Synchronous MD toggle targeting, empty comment protection and cancelled changes passed');
 
-// On by default, except for Zotero's own formatting. Tags are only stored for the exception.
+// Only explicit Markdown annotations render.
 const names = tags => Array.from(tags, tag => tag.name).join();
-assert.equal(ui.markdownOn([], '**a**'), true);
+assert.equal(ui.markdownOn([], '**a**'), false);
 assert.equal(ui.markdownOn([], 'x<sub>1</sub>'), false);
 assert.equal(ui.markdownOn([{name: '#md'}], 'x<sub>1</sub>'), true);
 assert.equal(ui.markdownOn([{tag: '#md-off'}], 'a'), false);
-assert.equal(ui.markdownOn([], '$a<b$ and $b>c$'), true);
+assert.equal(ui.markdownOn([], '$a<b$ and $b>c$'), false);
 assert.equal(names(ui.markdownTags([{name: '#md'}, {name: 'keep'}], 'a', false)), 'keep,#md-off');
-assert.equal(names(ui.markdownTags([{name: 'keep'}, {name: '#md-off'}], 'a', true)), 'keep');
+assert.equal(names(ui.markdownTags([{name: 'keep'}, {name: '#md-off'}], 'a', true)), 'keep,#md');
 assert.equal(names(ui.markdownTags([], '<b>a</b>', true)), '#md');
-assert.equal(names(ui.markdownTags([{name: '#md'}], '<b>a</b>', false)), '');
+assert.equal(names(ui.markdownTags([{name: '#md'}], '<b>a</b>', false)), '#md-off');
 // Only function declarations are visible outside of the script that defines them.
 for (const [, name] of source.matchAll(/\bui\.(\w+)\(/g)) assert.equal(typeof ui[name], 'function', name);
