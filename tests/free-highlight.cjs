@@ -258,3 +258,79 @@ assert.equal(view.getActionAtPosition, View.prototype.getActionAtPosition);
 assert.equal(view._getPageAnnotations, View.prototype._getPageAnnotations);
 assert.equal(view._onAddAnnotation, save);
 console.log('Free highlights and typed text passed');
+
+// Dragged notes follow the pointer onto other pages.
+{
+    const viewBox = [0, 0, 600, 800], heard = {}, updates = [], drops = [], drawn = [];
+    const container = {scrollTop: 100, getBoundingClientRect: () => ({top: 0, bottom: 600})};
+    let queue = [];
+    class Notes {
+        action = null;
+        _iframeWindow = {
+            PDFViewerApplication: {pdfViewer: {_pages: [0, 1].map(() => ({viewport: {viewBox}}))}},
+            document: {getElementById: () => container},
+            requestAnimationFrame: callback => queue.push(callback),
+            addEventListener(name, listener) { heard[name] = listener; },
+            removeEventListener(name) { delete heard[name]; }
+        };
+        _pages = [0, 1].map(pageIndex => Object.assign(Object.create({
+            _pushAction() { drawn.push([pageIndex, notes.action.annotation.position.pageIndex]); }
+        }), {pageIndex}));
+        pointerEventToPosition({page, at}) { return page === undefined ? null : {pageIndex: page, rects: [[...at, ...at]]}; }
+        pointerEventToAltPosition({at}, pageIndex) { return {pageIndex, rects: [[...at, ...at]]}; }
+        _handlePointerUp(event) { drops.push(event.type); }
+        _render() { for (const page of this._pages) page._pushAction([]); }
+        _getPageLabel(pageIndex) { return 'p' + pageIndex; }
+    }
+    const notes = new Notes();
+    const update = changes => updates.push(...changes);
+    notes._onUpdateAnnotations = update;
+    const undo = ui.installNoteMoves(notes, access);
+    const drag = (type, position) => {
+        notes.action = {type: 'moveAndDrag', triggered: true, x: 4, y: 6, position,
+            annotation: {id: 'A', type, position: {pageIndex: 0, rects: [[100, 100, 122, 122]]}}};
+    };
+    const over = {page: 1, at: [50, 700], type: 'drop'};
+    assert.equal(notes.pointerEventToAltPosition(over, 0).pageIndex, 0);
+    drag('ink');
+    assert.equal(notes.pointerEventToAltPosition(over, 0).pageIndex, 0);
+    drag('note');
+    assert.equal(notes.pointerEventToAltPosition(over, 0).pageIndex, 1);
+    assert.equal(notes.pointerEventToAltPosition({at: [1, 1]}, 0).pageIndex, 0);
+    // The drop itself decides, also past the edge of a page.
+    notes._handlePointerUp(over);
+    assert.deepEqual(plain(notes.action.position), {pageIndex: 1, rects: [[46, 694, 68, 716]]});
+    notes._handlePointerUp({...over, at: [900, -20]});
+    assert.deepEqual(plain(notes.action.position.rects), [[591, -1, 613, 21]]);
+    assert.deepEqual(drops, ['drop', 'drop']);
+    // Only the receiving page shows the outline.
+    notes._render();
+    assert.deepEqual(drawn.splice(0), [[1, 1]]);
+    assert.equal(notes.action.annotation.position.pageIndex, 0);
+    notes.action.position = notes.action.annotation.position;
+    notes._render();
+    assert.deepEqual(drawn.splice(0), [[0, 0], [1, 0]]);
+    // The label changes with the page only.
+    notes._onUpdateAnnotations([{id: 'A', position: {pageIndex: 1}}, {id: 'A', position: {pageIndex: 0}}, {id: 'B', position: {pageIndex: 1}}]);
+    assert.deepEqual(updates.map(u => u.pageLabel), ['p1', undefined, undefined]);
+    // The view scrolls while the pointer rests at its edge.
+    const step = () => { for (const callback of queue.splice(0)) callback(); };
+    heard.dragover({clientY: 300});
+    assert.equal(queue.length, 0);
+    heard.dragover({clientY: 590});
+    step();
+    assert.ok(container.scrollTop > 100);
+    heard.dragover({clientY: 10});
+    step();
+    step();
+    assert.ok(container.scrollTop < 110);
+    notes.action = null;
+    step();
+    assert.equal(queue.length, 0);
+    undo();
+    assert.deepEqual(heard, {});
+    for (const name of ['pointerEventToAltPosition', '_handlePointerUp', '_render']) assert.equal(notes[name], Notes.prototype[name]);
+    assert.equal(notes._onUpdateAnnotations, update);
+    assert.ok(notes._pages.every(page => !Object.hasOwn(page, '_pushAction')));
+    console.log('Notes dragged to other pages passed');
+}
