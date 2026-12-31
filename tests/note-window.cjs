@@ -9,7 +9,8 @@ async function run() {
         tags: [{name: '#md'}, {name: 'keep'}]};
     const calls = [], errors = [], controls = {};
     let text, edit, close, closed = false, preference, numberPref;
-    const listeners = {}, timers = new Map();
+    const listeners = {}, timers = new Map(), observers = [];
+    let completionPref;
     let erased = false, trashed = false;
     let persisted = annotation.comment, writes = 0, raised = 0;
     const manager = {
@@ -35,8 +36,14 @@ async function run() {
         win: {Zotero_Tabs: {}, screen: {availLeft: 0, availTop: 0, availWidth: 1400, availHeight: 950}, focus() {}},
         Cu: {cloneInto: structuredClone, isDeadWrapper: () => false},
         Services: {prefs: {
-            getBoolPref: (_, fallback) => numberPref ?? fallback,
-            setBoolPref: (_, value) => numberPref = value,
+            getBoolPref: (name, fallback) => (name.endsWith('completion.enabled') ? completionPref : numberPref) ?? fallback,
+            setBoolPref(name, value) {
+                if (!name.endsWith('completion.enabled')) return numberPref = value;
+                completionPref = value;
+                for (const observer of observers) observer();
+            },
+            addObserver: (_, observer) => observers.push(observer),
+            removeObserver: (_, observer) => observers.splice(observers.indexOf(observer) >>> 0, 1),
             getStringPref: () => preference, setStringPref: (_, value) => preference = value}},
         Zotero: {
             locale: 'zh-CN',
@@ -89,6 +96,38 @@ async function run() {
     context.setup(child, reader, 'A', hooks);
     assert.equal(controls.numbered, false);
     assert.equal(controls.lineNumbers.title, '显示行号');
+    // The completion button and the settings page share one preference.
+    assert.equal(controls.completion['aria-pressed'], 'false');
+    assert.equal(controls.completion.hidden, false);
+    controls.completion.onclick();
+    assert.equal(completionPref, true);
+    assert.equal(controls.completion['aria-pressed'], 'true');
+    assert.match(controls.completion.title, /关闭公式补全.*\n.*所有/);
+    assert.match(controls.hint.textContent, /已开启/);
+    context.Services.prefs.setBoolPref('completion.enabled', false);
+    assert.equal(controls.completion['aria-pressed'], 'false');
+    // An input method finishes first. A second click while it runs takes the first back.
+    const run = ms => {
+        const callback = [...timers.keys()].find(fn => timers.get(fn) === ms);
+        timers.delete(callback);
+        callback?.();
+    };
+    listeners.compositionstart();
+    controls.completion.onclick();
+    assert.equal(completionPref, false);
+    listeners.compositionend();
+    run(60);
+    assert.equal(completionPref, true);
+    listeners.compositionstart();
+    controls.completion.onclick();
+    controls.completion.onclick();
+    listeners.compositionend();
+    run(60);
+    assert.equal(completionPref, true);
+    run(4000);
+    assert.equal(controls.hint.textContent, '');
+    context.Services.prefs.setBoolPref('completion.enabled', false);
+    assert.equal(writes, 0);
     // Opening a note writes nothing. Editing it adds the tag for filtering.
     assert.deepEqual(annotation.tags.map(t => t.name), ['#md', 'keep']);
     assert.equal(writes, 0);
