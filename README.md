@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.1.2 · Zotero 11.x only
+## v1.1.3 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -246,6 +246,12 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.1.3
+
+- 修复 PDF 批注开启 Markdown 后箭头横向偏移的问题。弹窗在页面边缘让出空间时，箭头仍指向原来的位置。
+- 修复即时预览和源码模式中右下角手柄无法稳定调整弹窗大小的问题，支持反复拖动放大和缩小。
+- 将手柄缩小至 12 × 12 像素，保留 16 × 16 像素的拖动区域。
 
 ### v1.1.2
 
