@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.1.1-beta.2 · Zotero 11.x only
+## v1.1.1 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -241,6 +241,14 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.1.1
+
+- 插件更名为 Mathdown，插件 ID 和更新地址不变。
+- 批注默认恢复为普通文本。未添加标签的旧批注可点 M↓ 开启 Markdown。
+- 双击 PDF 批注打开居中的独立编辑窗口。窗口记忆上次的宽高。
+- 单击批注后，点击小窗标题栏的分栏按钮，可在 PDF 右侧编辑。
+- 文库列表、阅读器标签页和右侧面板顶部支持显示条目标题中的 LaTeX 公式。点击右侧标题可编辑源码，引用和导出仍使用原标题。
 
 ### v1.1.0
 
