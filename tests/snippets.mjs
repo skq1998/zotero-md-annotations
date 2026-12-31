@@ -160,4 +160,18 @@ assert.ok(undo(view));
 assert.equal(view.state.doc.toString(), initial);
 assert.ok(redo(view));
 assert.equal(view.state.doc.toString(), committed);
+for (const [template, keys, result] of [
+    ['$0$1$2', ['AB','Tab','CD','Tab'], 'ABCD|'],
+    ['$0$0$0=$1', ['ab','Tab','z'], 'ababab=z|'],
+    ['$0+$0=$1', ['ff','x','Tab','y','Tab','Tab','z'], '\\frac{x}{y}+\\frac{x}{y}=z|'],
+    ['$0+$0=$1', ['ff','sq','a','Tab','Tab','b','Tab','Tab','c'],
+        '\\frac{\\sqrt{a}}{b}+\\frac{\\sqrt{a}}{b}=c|'],
+    ['$0+$0=$1', ['zz','f','Tab','g','Tab','A'], 'f+f=g+f+f=g=A|']
+]) {
+    suite.configure(['zz ' + template, 'ff \\frac{$0}{$1}$2', 'sq \\sqrt{$0}$1'].join('\n'));
+    init('$');
+    type('zz', ...keys);
+    assert.equal(cursor(), '$' + result, template);
+}
+suite.configure();
 console.log('CM6 formula entry, linked placeholders, IME history, derivatives, nested sizing and Tabout passed');

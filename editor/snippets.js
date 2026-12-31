@@ -1,17 +1,21 @@
 import {isolateHistory} from '@codemirror/commands';
 import {EditorView, ViewPlugin, keymap} from '@codemirror/view';
-import {EditorState, Prec, StateEffect, StateField, Transaction} from '@codemirror/state';
+import {ChangeSet, EditorState, Prec, StateEffect, StateField, Transaction} from '@codemirror/state';
 
-function mapField(field, changes) {
+function mapField(field, changes, waiting = false) {
     return {
-        anchor: changes.mapPos(field.anchor, -1), head: changes.mapPos(field.head, 1),
+        // Adjacent empty fields start at the same offset. Inserted text
+        // belongs only to the active one. Later fields move past it.
+        anchor: changes.mapPos(field.anchor, waiting ? 1 : -1), head: changes.mapPos(field.head, 1),
         mirrors: field.mirrors.map(m => ({
-            anchor: changes.mapPos(m.anchor, -1), head: changes.mapPos(m.head, 1)
+            anchor: changes.mapPos(m.anchor, 1), head: changes.mapPos(m.head, 1)
         }))
     };
 }
+const mapQueue = (points, changes) => changes.empty ? points :
+    points.map((p, i) => mapField(p, changes, i > 0));
 const placeholders = StateEffect.define({
-    map: (points, changes) => points.map(p => mapField(p, changes))
+    map: mapQueue
 });
 const empty = Object.freeze([]);
 const session = StateField.define({
@@ -26,7 +30,7 @@ const session = StateField.define({
         }
         if (!queue.length || tr.isUserEvent('undo') || tr.isUserEvent('redo') ||
             tr.isUserEvent('select.pointer')) return empty;
-        const mapped = tr.docChanged ? queue.map(p => mapField(p, tr.changes)) : queue;
+        const mapped = tr.docChanged ? mapQueue(queue, tr.changes) : queue;
         const cursor = tr.newSelection.main;
         if (cursor.from < mapped[0].anchor || cursor.to > mapped[0].head) return empty;
         return mapped;
@@ -48,10 +52,19 @@ export function snippetFields(state) {
     return points.sort((a, b) => a.from - b.from || a.to - b.to);
 }
 
-function mirrorEdits(doc, field) {
+function mirrorEdits(doc, [field, ...next]) {
     const insert = doc.sliceString(field.anchor, field.head);
-    return field.mirrors.filter(m => doc.sliceString(m.anchor, m.head) !== insert)
-        .map(m => ({from: m.anchor, to: m.head, insert}));
+    const edits = [], mirrors = [];
+    let shift = 0;
+    for (const {anchor, head} of field.mirrors) {
+        if (doc.sliceString(anchor, head) !== insert) edits.push({from: anchor, to: head, insert});
+        // Preserve the boundaries even if two empty mirrors coincide.
+        mirrors.push({anchor: anchor + shift, head: anchor + shift + insert.length});
+        shift += insert.length - (head - anchor);
+    }
+    const changes = ChangeSet.of(edits, doc.length);
+    const fields = [{...field, mirrors}, ...next.map(p => mapField(p, changes, true))];
+    return {changes, fields};
 }
 
 // Gecko owns the composition range until the final DOM change arrives.
@@ -59,10 +72,11 @@ function mirrorEdits(doc, field) {
 // line. Join the one final echo to CodeMirror's composition undo group.
 export function finishMirrors(view) {
     if (view.compositionStarted || view.state.readOnly) return;
-    const field = view.state.field(session, false)?.[0];
-    if (!field?.mirrors.length) return;
-    const changes = mirrorEdits(view.state.doc, field);
-    if (changes.length) view.dispatch({changes, userEvent: 'input.type.compose'});
+    const fields = view.state.field(session, false);
+    if (!fields?.[0]?.mirrors.length) return;
+    const echo = mirrorEdits(view.state.doc, fields);
+    if (!echo.changes.empty) view.dispatch({changes: echo.changes, selection: view.state.selection,
+        effects: placeholders.of(echo.fields), userEvent: 'input.type.compose'});
 }
 
 // Echo ordinary edits within the active placeholder in the same transaction.
@@ -70,15 +84,18 @@ export function finishMirrors(view) {
 const mirror = EditorState.transactionFilter.of(tr => {
     if (!tr.docChanged || tr.isUserEvent('input.type.compose') ||
         tr.isUserEvent('undo') || tr.isUserEvent('redo')) return tr;
-    const field = tr.startState.field(session, false)?.[0];
+    const pending = tr.startState.field(session, false), field = pending?.[0];
     if (!field?.mirrors.length) return tr;
+    if (tr.effects.some(e => e.is(placeholders))) return tr;
     let inside = true;
     tr.changes.iterChangedRanges((a, b) => {
         if (a < field.anchor || b > field.head) inside = false;
     });
     if (!inside) return tr;
-    const changes = mirrorEdits(tr.newDoc, mapField(field, tr.changes));
-    return [tr, {changes, sequential: true}];
+    const echo = mirrorEdits(tr.newDoc, mapQueue(pending, tr.changes));
+    if (echo.changes.empty) return tr;
+    return [tr, {changes: echo.changes, selection: tr.newSelection,
+        effects: placeholders.of(echo.fields), sequential: true}];
 });
 
 // Cache lexical scope at line starts, not document strings. Typing in the
@@ -229,16 +246,31 @@ function complete(view, key, suite, insert) {
     const extra = (edit.extra || []).map(c => ({
         from: line.from + c.from + (c.from >= before.length ? to - start : 0), insert: c.insert
     }));
-    const changes = state.changes([{from, to, insert: edit.text}, ...extra]);
+    let changes = state.changes([{from, to, insert: edit.text}, ...extra]);
     const base = extra.reduce((pos, c) => pos + (c.from < from ? c.insert.length : 0), from);
     const points = groupStops(edit.stops || [], base);
     const caret = base + edit.text.length - (edit.back || 0);
+    if (points.length && pending.length) {
+        let queue = mapQueue(pending, changes);
+        const parent = pending[0];
+        if (parent.mirrors.length && from >= parent.anchor && to <= parent.head) {
+            // A nested template must be mirrored now and its individual
+            // fields must keep updating the corresponding copies later.
+            if (edit.stops.length * (parent.mirrors.length + 1) > 256) return false;
+            const echo = mirrorEdits(changes.apply(state.doc), queue);
+            changes = changes.compose(echo.changes);
+            queue = echo.fields;
+            for (const {anchor} of queue[0].mirrors) {
+                const copies = groupStops(edit.stops, base + anchor - queue[0].anchor);
+                copies.forEach(({anchor, head, mirrors}, i) =>
+                    points[i].mirrors.push({anchor, head}, ...mirrors));
+            }
+        }
+        points.push(...queue.slice(1));
+    }
     const spec = {changes, selection: points[0] || {anchor: caret},
         annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')], scrollIntoView: true};
-    if (points.length) {
-        for (const point of pending.slice(1)) points.push(mapField(point, changes));
-        spec.effects = placeholders.of(points);
-    }
+    if (points.length) spec.effects = placeholders.of(points);
     view.dispatch(spec);
     if (edit.separate) view.plugin(contextIndex).separateAt = caret;
     return true;
