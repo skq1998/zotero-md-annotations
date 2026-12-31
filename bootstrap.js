@@ -491,8 +491,8 @@ var ZoteroMarkdownAnnotations = {
                     color: inherit;
                     position: static;
                     padding: 0;
-                    height: clamp(100px, 36vh, 240px);
-                    max-height: var(--md-source-limit);
+                    display: flex; flex-direction: column;
+                    max-height: min(380px, var(--md-source-limit, 380px));
                     min-width: min(200px, 100%);
                     min-height: min(72px, var(--md-source-limit, 72px));
                     max-width: 100%;
@@ -502,6 +502,9 @@ var ZoteroMarkdownAnnotations = {
                     cursor: text;
                     user-select: text;
                 }
+                .annotation-popup .editor .md-cm .cm-editor { height: auto; flex: 1 1 auto; min-height: 0; }
+                /* A height set with the resize grip may use all the available space. */
+                .annotation-popup .editor .md-cm.content.text:is([style^="height:"], [style*=" height:"]) { max-height: var(--md-source-limit); }
                 .annotation-popup:has(.md-source-editing, .my-markdown-rendered-view.md-in-popup) {
                     width: min(420px, calc(100% - 20px)) !important;
                 }
@@ -937,6 +940,20 @@ var ZoteroMarkdownAnnotations = {
                     }
                 }
             }
+            // The reader moves its focus with Tab before the editor sees the key. Look at it
+            // one level up, and take it only where the editor indents a list item.
+            function indentList(event) {
+                if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+                const target = event.originalTarget || event.target;
+                if (!target?.closest?.('.md-cm')) return;
+                for (const {host, editor} of live.values()) {
+                    if (host.contains(target) && editor.tabKey(event)) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        return;
+                    }
+                }
+            }
             function stopLive(node) {
                 const state = live.get(node);
                 if (!state) return;
@@ -1050,6 +1067,22 @@ var ZoteroMarkdownAnnotations = {
                         }
                     }});
                     fitSource(node);
+                    const popup = host.closest('.annotation-popup');
+                    if (popup) {
+                        let placed = popup.style.transform;
+                        const moved = new frame.MutationObserver(() => {
+                            if (placed === popup.style.transform) return;
+                            placed = popup.style.transform;
+                            constrainPopup(popup);
+                        });
+                        const sized = new frame.ResizeObserver(() => {
+                            if (host.isConnected) return constrainPopup(popup);
+                            sized.disconnect();
+                            moved.disconnect();
+                        });
+                        moved.observe(popup, {attributes: true, attributeFilter: ['style']});
+                        sized.observe(host);
+                    }
                 } catch (e) {
                     logToFile('CodeMirror: ' + e + ' ' + e.stack);
                     stopLive(node);
@@ -1158,8 +1191,12 @@ var ZoteroMarkdownAnnotations = {
                 if (!pane || !popup.isConnected || popup.classList.contains('md-auto-popup')) return;
                 popup.style.removeProperty('--md-visible-offset');
                 const frame = pane.getBoundingClientRect(), box = popup.getBoundingClientRect();
+                // Zotero places a popup once. One above its annotation then has to grow upwards.
+                const {transform} = popup.style;
+                if (popup._mdPlaced?.transform !== transform) popup._mdPlaced = {transform, height: box.height};
+                const lift = popup.matches('.page-popup-top-center') ? popup._mdPlaced.height - box.height : 0;
                 const dx = Math.max(frame.left + 10 - box.left, Math.min(0, frame.right - box.right - 10));
-                const dy = Math.max(frame.top + 10 - box.top, Math.min(0, frame.bottom - box.bottom - 10));
+                const dy = Math.max(frame.top + 10 - box.top, Math.min(lift, frame.bottom - box.bottom - 10));
                 if (dx || dy) popup.style.setProperty('--md-visible-offset', dx + 'px ' + dy + 'px');
             }
             // Zotero 11 normally repositions annotation popups on every PDF scroll.
@@ -1386,6 +1423,8 @@ var ZoteroMarkdownAnnotations = {
                 }
                 doc.addEventListener('focusout', onBlur);
                 frame.addEventListener('keydown', protectDelete, true);
+                const outer = main ? null : frame.docShell?.chromeEventHandler;
+                outer?.addEventListener('keydown', indentList, true);
                 const state = { sources, intersection, tab, scrolling: false, popups: new Map() };
                 doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
                 doc.addEventListener('visibilitychange', wake);
@@ -1441,6 +1480,7 @@ var ZoteroMarkdownAnnotations = {
                     doc.removeEventListener('visibilitychange', wake);
                     doc.removeEventListener('focusout', onBlur);
                     frame.removeEventListener('keydown', protectDelete, true);
+                    outer?.removeEventListener('keydown', indentList, true);
                     for (const detach of state.popups.values()) detach();
                     intersection.disconnect();
                     resize.disconnect();
@@ -1835,12 +1875,15 @@ var ZoteroMarkdownAnnotations = {
                 if (inPopup && !choice.disabled && !splitEditorFor(node)) {
                     const active = live.get(node);
                     if (active?.id === node.id && active.keepEditor()) return;
-                    const focus = toggled || doc.activeElement === node;
+                    // Zotero focuses an empty comment as well, so that typing starts right away.
+                    const focus = toggled || doc.activeElement === node || !getNodeRawText(node).trim();
                     restoreText(node, bar);
                     node.dataset.mdRendered = 'true';
-                    node._mdPopupContainer = card;
+                    // Its parent is the page area, which limits the height.
+                    const popup = node.closest('.annotation-popup') || card;
+                    node._mdPopupContainer = popup;
                     node.classList.add('md-in-popup', 'md-source-editing');
-                    documents.get(doc)?.resize.observe(card.parentElement);
+                    documents.get(doc)?.resize.observe(popup.parentElement);
                     startLive(node);
                     const state = live.get(node);
                     if (!state) return;

@@ -2,6 +2,7 @@ import {Compartment} from '@codemirror/state';
 import {EditorView, GutterMarker, highlightActiveLineGutter, keymap, lineNumbers, lineNumberWidgetMarker, runScopeHandlers} from '@codemirror/view';
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
+import {continueList, writing} from './commands.js';
 import {labels} from './labels.js';
 
 // A rendered display equation occupies one block for several source lines.
@@ -40,8 +41,8 @@ function enterBlock(view, field, down) {
 
 // In Zotero's XHTML windows Gecko can leave the native caret before the
 // inserted line break. The next native input then lands on the previous line.
-function newline(view) {
-    if (view.composing || !insertNewlineAndIndent(view)) return false;
+function newline(view, field) {
+    if (view.composing || !(field && continueList(view, field)) && !insertNewlineAndIndent(view)) return false;
     const selection = view.state.selection.main;
     if (selection.empty && view.root.activeElement === view.contentDOM) {
         const {node, offset} = view.domAtPos(selection.head);
@@ -51,9 +52,9 @@ function newline(view) {
 }
 
 export function mount(parent, source, onChange, render, plain = false, probe, showNumbers = false) {
-    const enter = view => {
+    const enter = list => view => {
         const finish = probe?.begin?.();
-        const handled = newline(view);
+        const handled = newline(view, list && !plain && field);
         if (handled) finish?.('lineBreak');
         return handled;
     };
@@ -61,14 +62,14 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
     const language = new Compartment();
     const gutter = new Compartment();
     const extensions = enabled => [
-        ...(enabled ? [field, schedulePreview(field, probe)] : []),
+        ...(enabled ? [field, schedulePreview(field, probe), writing] : []),
         EditorView.contentAttributes.of({'aria-label': enabled ? labels.markdown : labels.plain, spellcheck: 'false'})
     ];
     const view = new EditorView({
         parent, doc: source,
         extensions: [
             history(), keymap.of([
-                {key: "Enter", run: enter, shift: enter},
+                {key: "Enter", run: enter(true), shift: enter(false)},
                 {key: "ArrowDown", run: view => enterBlock(view, field, true)},
                 {key: "ArrowUp", run: view => enterBlock(view, field, false)},
                 ...historyKeymap, ...defaultKeymap
@@ -100,6 +101,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
         deleteKey(event) {
             if (!view.composing) runScopeHandlers(view, event, 'editor');
         },
+        tabKey(event) { return !view.composing && runScopeHandlers(view, event, 'editor'); },
         focus(hint) {
             if (!plain && hint) {
                 let position = source.length;
