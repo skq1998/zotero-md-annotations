@@ -40,10 +40,28 @@ export function snippetFields(state) {
     return points.sort((a, b) => a.from - b.from || a.to - b.to);
 }
 
-// Echo edits within the active placeholder in the same history transaction.
+function mirrorEdits(doc, field) {
+    const insert = doc.sliceString(field.anchor, field.head);
+    return field.mirrors.filter(m => doc.sliceString(m.anchor, m.head) !== insert)
+        .map(m => ({from: m.anchor, to: m.head, insert}));
+}
+
+// Gecko owns the composition range until the final DOM change arrives.
+// Updating a second range during pre-edit can move the IME to the first
+// line. Join the one final echo to CodeMirror's composition undo group.
+export function finishMirrors(view) {
+    if (view.compositionStarted || view.state.readOnly) return;
+    const field = view.state.field(session, false)?.[0];
+    if (!field?.mirrors.length) return;
+    const changes = mirrorEdits(view.state.doc, field);
+    if (changes.length) view.dispatch({changes, userEvent: 'input.type.compose'});
+}
+
+// Echo ordinary edits within the active placeholder in the same transaction.
 // Never copy changes that span a field boundary or replace the document.
 const mirror = EditorState.transactionFilter.of(tr => {
-    if (!tr.docChanged || tr.isUserEvent('undo') || tr.isUserEvent('redo')) return tr;
+    if (!tr.docChanged || tr.isUserEvent('input.type.compose') ||
+        tr.isUserEvent('undo') || tr.isUserEvent('redo')) return tr;
     const field = tr.startState.field(session, false)?.[0];
     if (!field?.mirrors.length) return tr;
     let inside = true;
@@ -51,9 +69,7 @@ const mirror = EditorState.transactionFilter.of(tr => {
         if (a < field.anchor || b > field.head) inside = false;
     });
     if (!inside) return tr;
-    const mapped = mapField(field, tr.changes);
-    const insert = tr.newDoc.sliceString(mapped.anchor, mapped.head);
-    const changes = mapped.mirrors.map(m => ({from: m.anchor, to: m.head, insert}));
+    const changes = mirrorEdits(tr.newDoc, mapField(field, tr.changes));
     return [tr, {changes, sequential: true}];
 });
 
@@ -98,11 +114,16 @@ export function yenMath(state, suite, index) {
     };
 }
 
-const yenInput = suite => ViewPlugin.fromClass(class {
+const committedInput = suite => ViewPlugin.fromClass(class {
     constructor(view) {
         this.view = view;
         this.end = () => {
-            if (this.pending) view.dom.ownerDocument.defaultView.setTimeout(() => this.apply(), 0);
+            if (!this.pending && !view.state.field(session, false)?.[0]?.mirrors.length) return;
+            view.dom.ownerDocument.defaultView.setTimeout(() => {
+                if (!this.view) return;
+                finishMirrors(view);
+                this.apply();
+            }, 0);
         };
         view.contentDOM.addEventListener('compositionend', this.end);
     }
@@ -130,12 +151,13 @@ const yenInput = suite => ViewPlugin.fromClass(class {
     destroy() {
         this.pending = 0;
         this.view.contentDOM.removeEventListener('compositionend', this.end);
+        this.view = null;
     }
 });
 
 export function completion(suite) {
     if (!suite) return [];
-    return [session, mirror, contextIndex, yenInput(suite), Prec.high(keymap.of([
+    return [session, mirror, contextIndex, committedInput(suite), Prec.high(keymap.of([
         {key: 'Tab', run: view => complete(view, '', suite)}
     ])), EditorView.inputHandler.of((view, from, to, text, insert) => {
         const {main} = view.state.selection;

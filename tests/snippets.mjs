@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {EditorState} from '@codemirror/state';
-import {history, undo} from '@codemirror/commands';
+import {history, redo, undo} from '@codemirror/commands';
 import {EditorView, keymap} from '@codemirror/view';
-import {completion, ContextIndex, snippetFields} from '../editor/snippets.js';
+import {completion, ContextIndex, finishMirrors, snippetFields} from '../editor/snippets.js';
 
 const scope = {};
 runInNewContext(readFileSync('lib/latex-suite.js','utf8'), scope);
@@ -108,4 +108,26 @@ assert.equal(cursor(),'$\\left(\\sum_{i}^{n}\\right)$|');
 init();
 type('mkdint','0','Tab','1','Tab','f','Tab','t','Tab','Tab');
 assert.equal(cursor(),'$\\int_{0}^{1} f\\,dt$|');
-console.log('CM6 formula entry, linked placeholders, derivatives, nested sizing and Tabout passed');
+// Simulate Gecko's successive pre-edit transactions. The copy must retain
+// the original default until commit, and one undo must restore both sides.
+init();
+type('mkparn');
+const initial = view.state.doc.toString();
+const first = view.state.selection.main.from;
+view.compositionStarted = true;
+for (const word of ['j', 'ji', 'jie', '阶']) {
+    view.dispatch({changes: {from: first, to: view.state.selection.main.to, insert: word},
+        selection: {anchor: first + word.length},
+        userEvent: word === 'j' ? 'input.type.compose.start' : 'input.type.compose'});
+    finishMirrors(view);
+    assert.deepEqual(fields().filter(p => p[1]), [[word,true,false], ['n',true,true]]);
+}
+view.compositionStarted = false;
+finishMirrors(view);
+assert.deepEqual(fields().filter(p => p[1]), [['阶',true,false], ['阶',true,true]]);
+const committed = view.state.doc.toString();
+assert.ok(undo(view));
+assert.equal(view.state.doc.toString(), initial);
+assert.ok(redo(view));
+assert.equal(view.state.doc.toString(), committed);
+console.log('CM6 formula entry, linked placeholders, IME history, derivatives, nested sizing and Tabout passed');
