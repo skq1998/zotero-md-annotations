@@ -598,6 +598,14 @@ var ZoteroMarkdownAnnotations = {
                 .my-markdown-rendered-view ol { list-style-type: decimal !important; }
                 .my-markdown-rendered-view ul { list-style-type: disc !important; }
                 .my-markdown-rendered-view li { margin-bottom: 0.2em !important; display: list-item !important; }
+                .cell-text .katex, .tab-name .katex { line-height: 1; }
+                /* These clip what leaves the line, such as the limits of a sum. */
+                .cell:has(> .cell-text .katex), .cell-text:has(> .katex, > * > .katex), .tab-name:has(> .katex, > * > .katex) { padding-block: 6px; margin-block: -6px; }
+                item-pane-header .md-title { flex: 1; cursor: text; overflow-wrap: anywhere; box-sizing: border-box; min-width: 0;
+                    padding: var(--editable-text-padding-block) calc(var(--editable-text-padding-inline) + 1px); }
+                item-pane-header .title:not(:focus-within):has(> .md-title) > editable-text {
+                    position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; overflow: hidden; }
+                item-pane-header .title:focus-within > .md-title { display: none; }
                 .katex { font-family: "Cambria Math", "Latin Modern Math", serif !important; font-size: 1.1em; }
                 
                 .md-typst { overflow-x: auto; margin: 0.3em 0; }
@@ -1251,6 +1259,10 @@ var ZoteroMarkdownAnnotations = {
                 typst.pump();
             }
             const titleViews = new Map();
+            const detachTitles = titleMath?.attach(win, () => {
+                injectStyle(win.document);
+                ensureFonts(win.document);
+            });
             function attachTitles() {
                 if (disposed) return;
                 const tree = win.ZoteroPane?.itemsView;
@@ -1259,7 +1271,10 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
             Promise.all([Zotero.uiReadyPromise, win.ZoteroPane?.loadedPromise])
-                .then(attachTitles).catch(e => logToFile(e.message));
+                .then(() => {
+                    attachTitles();
+                    if (!disposed) titleMath?.refreshTabs(win);
+                }).catch(e => logToFile(e.message));
             const listener = Zotero.Notifier.registerObserver({
                 notify(event, type, ids) {
                     if (type === 'tab' && event === 'select') {
@@ -2158,6 +2173,7 @@ var ZoteroMarkdownAnnotations = {
                 disposed = true;
                 for (const detach of titleViews.values()) detach();
                 titleViews.clear();
+                detachTitles?.();
                 for (const panel of panels.values()) panel.dispose();
                 for (const child of notes.values()) if (!Cu.isDeadWrapper(child)) child.close();
                 notes.clear();
@@ -2253,6 +2269,52 @@ const notePictureStyle = {
         else service.unregisterSheet(uri, type);
     }
 };
+// Titles come from outside, so KaTeX runs without privileges here as well.
+let titleMath;
+function connectTitles(rootURI) {
+    const scope = {};
+    Services.scriptloader.loadSubScript(rootURI + 'lib/title-math.js', scope);
+    const onError = e => logToFile('Title: ' + e.message);
+    const prepared = new WeakMap();
+    let sandbox;
+    const load = () => {
+        const box = new Cu.Sandbox(Services.scriptSecurityManager.createNullPrincipal({}), {wantXrays: false});
+        box.self = box.window = box;
+        Services.scriptloader.loadSubScript(rootURI + 'lib/katex.min.js', box);
+        Cu.evalInSandbox(`function draw(tex) {
+            try { return katex.renderToString(tex, {throwOnError: true, strict: false, output: 'html', errorColor: 'inherit'}); } catch (e) { return ''; }
+        }`, box);
+        return box;
+    };
+    const {release} = scope.installTitleMath(Zotero.Utilities.Internal, {
+        toHTML: tex => String((sandbox ||= load()).draw(tex)),
+        parseHTML: html => new DOMParser().parseFromString(html, 'text/html'),
+        ready(doc) {
+            // Other windows, such as the citation dialog, have no styles for formulas.
+            const prepare = prepared.get(doc);
+            prepare?.();
+            return Boolean(prepare);
+        },
+        onError
+    });
+    const refreshTabs = win => {
+        try {
+            scope.refreshTabTitles(win, Zotero.Utilities.Internal);
+        } catch (e) {
+            onError(e);
+        }
+    };
+    titleMath = {release, refreshTabs, attach(win, prepare) {
+        prepared.set(win.document, prepare);
+        const detach = scope.installHeaderMath(win, Zotero.Utilities.Internal, onError);
+        return () => {
+            prepared.delete(win.document);
+            detach();
+            refreshTabs(win);
+        };
+    }};
+}
+
 function connectNotes(rootURI) {
     const scope = {};
     for (const file of ['annotation-ui.js', 'note-math.js']) Services.scriptloader.loadSubScript(rootURI + 'lib/' + file, scope);
@@ -2285,6 +2347,7 @@ function startup(data, reason) {
     mountTypst(data.rootURI);
     Zotero.Reader.registerEventListener('createColorContextMenu', addFreeHighlightItem, data.id);
     connectNotes(data.rootURI);
+    connectTitles(data.rootURI);
     notePictureStyle.set(true);
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });
@@ -2294,6 +2357,7 @@ function onMainWindowLoad({ window }) {
     ZoteroMarkdownAnnotations.injectIntoMainWindow(window);
 }
 function shutdown(data, reason) {
+    titleMath?.release();
     for (const window of ZoteroMarkdownAnnotations.windows.keys()) {
         onMainWindowUnload({ window });
     }

@@ -70,6 +70,16 @@ PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅�
 
 To render formulas in highlighted text, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
 
+### 条目标题中的公式
+
+标题中写成 `$…$`、`$$…$$` 或 `\(…\)` 的 LaTeX 公式会直接显示为公式，可与 Zotero 支持的 `<i>`、`<b>`、`<sub>`、`<sup>` 混用。条目列表、阅读器标签页和右侧面板顶部的标题都会渲染。
+
+- 只改变显示，不改动条目数据。点击右侧面板顶部的标题会露出源码，可以直接编辑。
+- 「信息」栏的标题字段始终显示源码。引用对话框、参考文献和导出仍使用原标题，Word 中不会出现渲染后的公式。
+- `$5 to $10` 这样的金额和无法识别的公式保持原样。
+
+LaTeX formulas in item titles are shown rendered in the item list, reader tabs and the item pane header. The stored title, citations and exports are unchanged.
+
 ### 拖到 Zotero 笔记
 
 把开启 Markdown 的批注拖到 Zotero 笔记中，或用「添加到笔记」「从批注创建笔记」，评论中的 Markdown 和公式会转换为笔记自带的格式，直接显示渲染结果。
