@@ -62,7 +62,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
     const language = new Compartment();
     const gutter = new Compartment();
     const extensions = enabled => [
-        ...(enabled ? [field, schedulePreview(field, probe), writing] : []),
+        ...(enabled ? [field, schedulePreview(field, probe), writing(field)] : []),
         EditorView.contentAttributes.of({'aria-label': enabled ? labels.markdown : labels.plain, spellcheck: 'false'})
     ];
     const view = new EditorView({

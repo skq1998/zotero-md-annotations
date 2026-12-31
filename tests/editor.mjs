@@ -189,7 +189,7 @@ for (const [before, after] of [
 assert.equal(press('- ab', enter, 3), '- a\n- |b');
 assert.equal(press('- ab', enter, 0), false);
 
-const keys = EditorState.create({extensions: [writing]}).facet(keymap).flat();
+const keys = EditorState.create({extensions: [writing(extension)]}).facet(keymap).flat();
 const key = name => keys.find(k => k.key === name).run;
 const bold = key('Mod-b'), italic = key('Mod-i');
 for (const [run, doc, from, to, after] of [
@@ -200,8 +200,32 @@ for (const [run, doc, from, to, after] of [
 assert.equal(press('text', key('Tab')), false);
 assert.equal(press('- a', key('Tab')), '  - a|');
 
-const [wrap] = EditorState.create({extensions: [writing]}).facet(EditorView.inputHandler);
+const [wrap] = EditorState.create({extensions: [writing(extension)]}).facet(EditorView.inputHandler);
 assert.equal(press('let x^2 be', v => wrap(v, 4, 7, '$'), 4, 7), 'let $[x^2]$ be');
 assert.equal(press('let x', v => wrap(v, 5, 5, '$')), false);
 assert.equal(press('let x', v => wrap(v, 4, 5, 'y'), 4, 5), false);
 console.log('Formatted opening, bullets, lists, emphasis keys and wrapping passed');
+
+const tab = key('Tab'), unindent = keys.find(k => k.key === 'Tab').shift;
+for (const source of [false, true]) {
+    const run = command => view => {
+        if (source) view.dispatch({effects: sourceMode.of(true)});
+        return command(view);
+    };
+    for (const doc of ['~~~typst\n- a\n~~~', '```typst\n  - a\n```', '```js\n- a', '    - a', '$$\n- a\n$$']) {
+        const pos = doc.indexOf('- a') + 3;
+        for (const command of [enter, tab, unindent]) assert.equal(press(doc, run(command), pos), false, doc);
+    }
+    assert.equal(press('- a', run(enter)), '- a\n- |');
+    assert.equal(press('- a', run(tab)), '  - a|');
+    assert.equal(press('  - a', run(unindent)), '- a|');
+    assert.equal(press('- $x$', run(enter)), '- $x$\n- |');
+    assert.equal(press('~~~\n- a\n~~~\n- b', run(tab), 0, 15), false);
+}
+for (const command of [enter, tab, unindent]) {
+    assert.equal(press('- a', view => {
+        view.dispatch({changes: {from: 0, insert: '~~~typst\n'}});
+        return command(view);
+    }), false);
+}
+console.log('Live, pending edits and source mode protect code and math from list commands');

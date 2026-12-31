@@ -24,6 +24,14 @@ const markdown = parser.configure([Strikethrough, {
     }]
 }]);
 
+// Source mode omits the tree and live decorations can lag behind typing.
+// Parse only on demand for a possible list command, without rendering widgets.
+export function commandTree(state, field) {
+    const value = state.field(field, false);
+    if (value?.tree && !value.changes) return value.tree;
+    return markdown.parse(state.doc.toString());
+}
+
 // CodeMirror keeps mounted widgets via eq(). Keep a small per-view pool for
 // completed widgets temporarily removed by selection or viewport changes.
 const pools = new WeakMap(), owners = new WeakMap();

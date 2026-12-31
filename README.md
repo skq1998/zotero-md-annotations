@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.1.1 · Zotero 11.x only
+## v1.1.2-beta.1 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -22,7 +22,7 @@ The interface follows Zotero's language: Chinese for Chinese locales, English fo
 
 - 弹窗高度随内容增减，最高 380px，更长的内容在框内滚动，也可以拖右下角放大。弹窗在批注上方时向上增高，不遮住原文。
 - 打开已有批注时显示完整排版，点进正文后才在光标处显示源码。空批注打开即可输入。
-- 列表中按 <kbd>Enter</kbd> 续下一项，空项按 <kbd>Enter</kbd> 退一级或结束列表，<kbd>Shift</kbd>+<kbd>Enter</kbd> 只换行，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 调整缩进。
+- 列表中按 <kbd>Enter</kbd> 续下一项，空项按 <kbd>Enter</kbd> 退一级或结束列表，<kbd>Shift</kbd>+<kbd>Enter</kbd> 只换行，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 调整缩进。即时渲染和源码模式均会跳过代码块中的列表标记。
 - <kbd>Ctrl/Cmd</kbd>+<kbd>B</kbd>、<kbd>I</kbd> 切换加粗、斜体。选中文字后按 `$`、`*` 或反引号，可在两侧加上该符号。
 
 点击批注或展开阅读器侧栏卡片，点标题栏的 **M↓** 启用 Markdown。开启时记录 `#md`，关闭时记录 `#md-off`。开关标签随 Zotero 同步，批注正文保持原样。
