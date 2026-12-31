@@ -83,9 +83,59 @@ export class ContextIndex {
 }
 const contextIndex = ViewPlugin.fromClass(ContextIndex);
 
+// Apply the rewrite after composition so one undo recovers the original input.
+export function yenMath(state, suite, index) {
+    const {main, ranges} = state.selection, {doc} = state;
+    if (state.readOnly || ranges.length > 1 || !main.empty) return null;
+    const line = doc.lineAt(main.head);
+    const edit = suite.matchYen(line.text.slice(0, main.head - line.from),
+        state.sliceDoc(main.head, main.head + 256), index.before(doc, line, suite));
+    if (!edit) return null;
+    const from = main.head - edit.remove;
+    return {
+        changes: {from, to: main.head, insert: edit.text}, selection: {anchor: from + edit.caret},
+        annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.complete'
+    };
+}
+
+const yenInput = suite => ViewPlugin.fromClass(class {
+    constructor(view) {
+        this.view = view;
+        this.end = () => {
+            if (this.pending) view.dom.ownerDocument.defaultView.setTimeout(() => this.apply(), 0);
+        };
+        view.contentDOM.addEventListener('compositionend', this.end);
+    }
+    update({docChanged, state, transactions}) {
+        if (!docChanged) {
+            if (this.pending !== state.selection.main.head) this.pending = 0;
+            return;
+        }
+        this.pending = 0;
+        const tr = transactions.at(-1);
+        if (!tr?.isUserEvent('input.type')) return;
+        tr.changes.iterChanges((a, b, c, d, text) => {
+            if (d === state.selection.main.head && text.length && /[¥￥]/.test(text.sliceString(text.length - 1)))
+                this.pending = d;
+        });
+        if (this.pending) Promise.resolve().then(() => this.apply());
+    }
+    apply() {
+        const {view} = this;
+        if (!this.pending || view.compositionStarted || view.composing) return;
+        this.pending = 0;
+        const spec = yenMath(view.state, suite, view.plugin(contextIndex));
+        if (spec) view.dispatch(spec);
+    }
+    destroy() {
+        this.pending = 0;
+        this.view.contentDOM.removeEventListener('compositionend', this.end);
+    }
+});
+
 export function completion(suite) {
     if (!suite) return [];
-    return [session, mirror, contextIndex, Prec.high(keymap.of([
+    return [session, mirror, contextIndex, yenInput(suite), Prec.high(keymap.of([
         {key: 'Tab', run: view => complete(view, '', suite)}
     ])), EditorView.inputHandler.of((view, from, to, text, insert) => {
         const {main} = view.state.selection;
