@@ -30,7 +30,7 @@ for (const file of ['bootstrap.js', 'lib/annotation-ui.js', 'lib/diagnostics.js'
 for (const file of ['lib/note.xhtml', 'lib/snippets/preferences.xhtml']) {
     const page = read(file).replace(/<style>[\s\S]*?<\/style>/, '');
     for (const [, text] of page.matchAll(/>([^<>]+)</g)) check(text.trim());
-    for (const [, text] of page.matchAll(/(?:title|aria-label)="([^"]+)"/g)) check(text);
+    for (const [, text] of page.matchAll(/(?:title|aria-label|placeholder)="([^"]+)"/g)) check(text);
 }
 assert.deepEqual([...missing], []);
 console.log('English interface text is complete');
