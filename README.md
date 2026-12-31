@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.1.0-beta.4 · Zotero 11.x only
+## v1.1.0 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认按 Markdown 显示，可以逐条关闭。
 
@@ -245,6 +245,15 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.1.0
+
+普通批注默认开启 Markdown，无需批量添加标签。点击标题栏的 M↓ 可单独关闭，状态通过 `#md-off` 同步。使用 Zotero 原生富文本格式的评论默认保留原样。建议在所有设备上一起升级。
+
+- 双击 PDF 批注，在右侧分栏编辑。拖动分隔线调节宽度，点击 ↗ 转到独立窗口。
+- 小窗、分栏和独立窗口默认即时渲染，点「源码」切换。左侧批注栏保留「编辑 / 预览」。
+- 高亮原文中的公式可自动刷新。区域高亮可从颜色菜单开启，适合公式、图表和扫描件。
+- 将批注添加到 Zotero 原生笔记时，支持转换 Markdown 和公式。部分 Typst 内容会作为图片附件保存，占用附件同步空间。
 
 ### v1.0.0
 
