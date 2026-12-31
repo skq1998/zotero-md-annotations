@@ -85,11 +85,29 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             })
         ]
     });
-    let snapshot, text;
+    let snapshot, text, disposed = false, waitingForCommit = false;
+    // Another window (or the settings pane) may change the shared rules
+    // while this editor owns the IME. Install only the newest configuration
+    // after CodeMirror has consumed the committed DOM change.
+    function afterComposition() {
+        parent.ownerDocument.defaultView.setTimeout(() => {
+            waitingForCommit = false;
+            refreshCompletion();
+        }, 0);
+    }
+    function refreshCompletion() {
+        if (disposed || plain || waitingForCommit) return;
+        if (view.compositionStarted) {
+            waitingForCommit = true;
+            view.contentDOM.addEventListener('compositionend', afterComposition, {once: true});
+            return;
+        }
+        view.dispatch({effects: shortcuts.reconfigure(completion(suite))});
+    }
     return {
         setCompletion(next) {
             suite = next;
-            if (!plain) view.dispatch({effects: shortcuts.reconfigure(completion(suite))});
+            refreshCompletion();
         },
         setLineNumbers(enabled) {
             view.dispatch({effects: gutter.reconfigure(enabled ? numbering : [])});
@@ -139,6 +157,10 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             }
             return text;
         },
-        destroy() { view.destroy(); }
+        destroy() {
+            disposed = true;
+            view.contentDOM.removeEventListener('compositionend', afterComposition);
+            view.destroy();
+        }
     };
 }
