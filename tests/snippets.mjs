@@ -3,21 +3,36 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {EditorState} from '@codemirror/state';
 import {history, undo} from '@codemirror/commands';
-import {snippetExtensions, snippetKey} from '../editor/snippets.js';
+import {EditorView, keymap} from '@codemirror/view';
+import {completion, ContextIndex} from '../editor/snippets.js';
 
 const scope = {};
 runInNewContext(readFileSync('lib/latex-suite.js','utf8'), scope);
 const suite = scope.LatexSuite;
-const view = {dispatch(spec) { view.state = view.state.update(spec).state; }};
+const view = {
+    plugin() { return view.index; },
+    dispatch(spec) {
+        const tr = view.state.update(spec);
+        view.index.update(tr);
+        view.state = tr.state;
+    }
+};
 function init(doc = '', anchor = doc.length) {
-    view.state = EditorState.create({doc, selection: {anchor}, extensions: [history(), snippetExtensions]});
+    view.index = new ContextIndex();
+    view.state = EditorState.create({doc, selection: {anchor}, extensions: [history(), completion(suite)]});
+}
+function insert(text) {
+    const {state} = view, {from, to} = state.selection.main;
+    const def = () => state.update(state.replaceSelection(text), {userEvent: 'input.type'});
+    return state.facet(EditorView.inputHandler).some(f => f(view, from, to, text, def));
+}
+function tab() {
+    return view.state.facet(keymap).flat().some(b => b.key === 'Tab' && b.run(view));
 }
 function type(...keys) {
     for (const part of keys) for (const key of part === 'Tab' ? [part] : part) {
-        if (!snippetKey(view, {key}, suite)) {
-            assert.notEqual(key, 'Tab', 'Tab ignored at ' + cursor());
-            view.dispatch(view.state.replaceSelection(key));
-        }
+        if (key === 'Tab') assert.ok(tab(), 'Tab ignored at ' + cursor());
+        else if (!insert(key)) view.dispatch(view.state.replaceSelection(key));
     }
 }
 function cursor() {

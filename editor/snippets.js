@@ -1,5 +1,6 @@
 import {isolateHistory} from '@codemirror/commands';
-import {EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
+import {EditorView, ViewPlugin, keymap} from '@codemirror/view';
+import {EditorState, Prec, StateEffect, StateField, Transaction} from '@codemirror/state';
 
 function mapField(field, changes) {
     return {
@@ -43,7 +44,44 @@ const mirror = EditorState.transactionFilter.of(tr => {
     return [tr, {changes, sequential: true}];
 });
 
-export const snippetExtensions = [session, mirror];
+// Cache lexical scope at line starts, not document strings. Typing in the
+// current line reuses every earlier entry, even with live preview turned off.
+export class ContextIndex {
+    lines = [null];
+    through = 0;
+    update({docChanged, changes, startState}) {
+        if (!docChanged || !this.through) return;
+        changes.iterChangedRanges(from => {
+            if (from >= this.through) return;
+            const line = startState.doc.lineAt(from);
+            this.lines.length = line.number;
+            this.through = line.from;
+        });
+    }
+    before(doc, line, suite) {
+        if (line.number > this.lines.length) {
+            for (const text of doc.iterLines(this.lines.length, line.number)) {
+                this.lines.push(suite.advance(this.lines.at(-1), text));
+            }
+            this.through = line.from;
+        }
+        return this.lines[line.number - 1];
+    }
+}
+const contextIndex = ViewPlugin.fromClass(ContextIndex);
+
+export function completion(suite) {
+    if (!suite) return [];
+    return [session, mirror, contextIndex, Prec.high(keymap.of([
+        {key: 'Tab', run: view => complete(view, '', suite)}
+    ])), EditorView.inputHandler.of((view, from, to, text, insert) => {
+        const {main} = view.state.selection;
+        // Handle a single, committed character. Paste, undo, IME pre-edit and
+        // changes elsewhere in the DOM must never be treated as shortcuts.
+        if (text.length !== 1 || from !== main.from || to !== main.to || !suite.accepts(text)) return false;
+        return complete(view, text, suite, insert);
+    })];
+}
 
 function groupStops(stops, base) {
     const groups = [], ids = new Map();
@@ -61,31 +99,32 @@ function groupStops(stops, base) {
     return groups;
 }
 
-export function snippetKey(view, event, suite) {
-    if (!suite || view.composing || event.isComposing || event.keyCode === 229 ||
-        event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return false;
+function complete(view, key, suite, insert) {
     const {state} = view, selection = state.selection.main;
-    const tab = event.key === 'Tab' && !event.shiftKey;
-    if (!tab && (event.key.length !== 1 || !suite.accepts(event.key))) return false;
-    if (state.selection.ranges.length !== 1) return false;
+    if (state.readOnly || view.composing || view.compositionStarted || state.selection.ranges.length !== 1) return false;
     const pending = state.field(session);
-    const to = selection.to;
-    const before = state.sliceDoc(0, selection.from);
-    if (tab && pending.length > 1 && !(selection.empty && before.endsWith('par'))) {
+    const {from: start, to} = selection;
+    if (!key && pending.length > 1 && !(selection.empty && state.sliceDoc(Math.max(0, to - 3), to) === 'par')) {
         const next = pending.slice(1);
         view.dispatch({selection: next[0], effects: placeholders.of(next), scrollIntoView: true});
         return true;
     }
-    if (!selection.empty && event.key !== '/') return false;
-    const after = state.sliceDoc(to, to + 128);
-    const edit = suite.match(before, tab ? '' : event.key, after, state.sliceDoc(selection.from, to));
-    if (!edit) return false;
+    if (!selection.empty && key !== '/') return false;
+    const line = state.doc.lineAt(start);
+    if (to > line.to) return false;
+    const prior = view.plugin(contextIndex).before(state.doc, line, suite);
+    const before = line.text.slice(0, start - line.from);
+    const after = state.sliceDoc(to, to + 256);
+    const edit = suite.match(before, key, after, state.sliceDoc(start, to), prior);
+    if (!edit || insert?.().isUserEvent('input.type.compose')) return false;
     if (edit.jump) {
         view.dispatch({selection: {anchor: to + edit.jump}, scrollIntoView: true});
         return true;
     }
     const from = to - edit.remove;
-    const extra = edit.extra || [];
+    const extra = (edit.extra || []).map(c => ({
+        from: line.from + c.from + (c.from >= before.length ? to - start : 0), insert: c.insert
+    }));
     const changes = state.changes([{from, to, insert: edit.text}, ...extra]);
     const base = extra.reduce((pos, c) => pos + (c.from < from ? c.insert.length : 0), from);
     const points = groupStops(edit.stops || [], base);

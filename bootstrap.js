@@ -193,13 +193,70 @@ function workerSlot(win, script) {
     return { request, close, busy: false };
 }
 
+function loadImage(win, url) {
+    const img = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+    return new Promise((resolve, reject) => {
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('SVG load failed'));
+        img.src = url;
+    });
+}
+function drawImage(win, img, width, height, fill) {
+    const canvas = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: !fill });
+    if (fill) {
+        context.fillStyle = fill;
+        context.fillRect(0, 0, width, height);
+    }
+    context.drawImage(img, 0, 0, width, height);
+    return { canvas, context };
+}
+const svgURL = svg => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+
+// Tall inline formulas and packages such as wicked draw outside of the space they
+// reserve. Use a wide margin, then cut it back to the usual one where it stayed empty.
+const wideMargin = 60, usualMargin = 3;
+async function trimMargin(svg, win) {
+    const size = /\bviewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+    if (!size) return svg;
+    const [width, height] = [Number(size[1]), Number(size[2])];
+    const w = Math.min(4000, Math.ceil(width * 2)), h = Math.min(4000, Math.ceil(height * 2));
+    const { context } = drawImage(win, await loadImage(win, svgURL(svg)), w, h);
+    const pixels = new Uint32Array(context.getImageData(0, 0, w, h).data.buffer);
+    let left = w, right = -1, top = h, bottom = -1;
+    for (let y = 0, i = 0; y < h; y++) {
+        for (let x = 0; x < w; x++, i++) {
+            if (!pixels[i]) continue;
+            if (x < left) left = x;
+            if (x > right) right = x;
+            if (y < top) top = y;
+            bottom = y;
+        }
+    }
+    if (right < 0) return svg;
+    const spare = wideMargin - usualMargin;
+    const cut = space => Math.max(0, Math.min(spare, space - usualMargin));
+    const x = cut(left * width / w), y = cut(top * height / h);
+    const boxWidth = width - x - cut((w - 1 - right) * width / w);
+    const boxHeight = height - y - cut((h - 1 - bottom) * height / h);
+    return svg.replace(/<svg\b[^>]*>/, tag => tag
+        .replace(/\bviewBox="[^"]*"/, `viewBox="${x} ${y} ${boxWidth} ${boxHeight}"`)
+        .replace(/\bwidth="[^"]*"/, `width="${boxWidth}pt"`)
+        .replace(/\bheight="[^"]*"/, `height="${boxHeight}pt"`));
+}
+
 async function compileTypst(slot, source, win, alive) {
+    // Leave pages alone if the formula sets them up by itself.
+    const trim = !/\bpage\(/.test(source);
+    const code = trim ? `#set page(margin: ${wideMargin}pt)\n` + source : source;
     const requested = new Set();
     while (alive()) {
-        const result = await slot.request(source);
+        const result = await slot.request(code);
         if (!result.missing) {
             if (!result.svg) throw new Error(result.error || 'Empty output');
-            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(result.svg);
+            return svgURL(trim ? await trimMargin(result.svg, win) : result.svg);
         }
         if (!alive()) return;
         const spec = result.missing;
@@ -242,7 +299,7 @@ function renderPool(win, slots, compile, limit, wake) {
         for (const consumer of task.consumers) {
             ready.add({ ...consumer, value, error });
         }
-        wake();
+        wake(task.interactive);
     }
     function pump() {
         if (disposed) return;
@@ -264,15 +321,17 @@ function renderPool(win, slots, compile, limit, wake) {
         }
     }
     return {
-        submit(source, priority, apply) {
+        submit(source, priority, apply, interactive = false) {
             if (disposed) return;
             const value = cache.get(source);
             if (value !== undefined) ready.add({ priority, apply, value });
             else {
                 if (!tasks.has(source)) tasks.set(source, { source, consumers: new Set() });
-                tasks.get(source).consumers.add({ priority, apply });
+                const task = tasks.get(source);
+                task.interactive ||= interactive;
+                task.consumers.add({ priority, apply });
             }
-            wake();
+            wake(interactive);
         },
         pump,
         paint(priority, deadline) {
@@ -307,6 +366,10 @@ var ZoteroMarkdownAnnotations = {
             const rootURI = this.rootURI;
             const ui = {logToFile};
             Services.scriptloader.loadSubScript(rootURI + 'lib/annotation-ui.js', ui);
+            const text = {Zotero};
+            Services.scriptloader.loadSubScript(rootURI + 'lib/strings.js', text);
+            const {tr} = text;
+            this.tr = tr;
             function ensureFonts(doc) {
                 if (doc.katexFontsLoaded) return;
                 if (!win.loadKaTeXFonts) {
@@ -316,6 +379,26 @@ var ZoteroMarkdownAnnotations = {
             }
 
             let styleCSS = `
+                .my-markdown-rendered-view, .md-cm {
+                    --md-link: light-dark(#2f62d0, #8ab0ff);
+                    --md-rule: color-mix(in srgb, currentColor 15%, transparent);
+                }
+                /* The user edits the highlighted text in Zotero's own field. Show the rendered
+                   copy only while that field is not editable. */
+                .text .content[contenteditable="false"]:has(~ .md-quote), .text .content[contenteditable="true"] ~ .md-quote,
+                .md-quote-source { display: none !important; }
+                .my-markdown-rendered-view.md-quote {
+                    padding: 0; min-height: 0; font: inherit; color: inherit; cursor: inherit;
+                    resize: none !important; overflow-wrap: anywhere;
+                }
+                /* Zotero's own field reserves this space for the colored bar. */
+                .text .my-markdown-rendered-view.md-quote { padding: 3px 8px 3px 16px; }
+                annotation-row .my-markdown-rendered-view.md-quote { padding: 0 !important; }
+                /* Typst images are black. Match Zotero's gray quote text. */
+                :is(.text, .quote, #quote) .md-quote .md-typst img { opacity: 0.55; }
+                .my-markdown-rendered-view.md-quote > :first-child { margin-top: 0; }
+                .my-markdown-rendered-view.md-quote > :last-child { margin-bottom: 0; }
+                .md-tools { --md-link: light-dark(#2f62d0, #8ab0ff); }
                 .my-markdown-rendered-view { 
                     padding: 8px; 
                     cursor: text; 
@@ -328,6 +411,10 @@ var ZoteroMarkdownAnnotations = {
                     font-size: 13px; 
                     resize: both !important; /* Allow resizing the text area itself */
                 }
+                /* Zotero saves the innerText of the hidden .renderer copy. Keep
+                   Markdown indentation from collapsing there and in the visible field. */
+                [contenteditable][data-md-rendered="true"],
+                [contenteditable][data-md-rendered="true"] ~ .renderer { white-space: pre-wrap !important; }
                 .my-markdown-rendered-view.md-in-sidebar { 
                     width: 100% !important; 
                     box-sizing: border-box !important; 
@@ -340,12 +427,12 @@ var ZoteroMarkdownAnnotations = {
                     box-sizing: border-box !important; 
                 }
                 .expandable-editor:not(.expanded) .my-markdown-rendered-view { 
-                    max-height: 48px !important; 
+                    max-height: 78px !important;
+                    padding: 3px 8px;
+                    /* Fade a clipped line. Shorter comments end above the gradient. */
+                    mask-image: linear-gradient(#000 60px, transparent 78px);
                     overflow: hidden !important; 
                     resize: none !important; 
-                }
-                .expandable-editor:not(.expanded) .md-toggle-btn { 
-                    display: none !important; 
                 }
                 annotation-row .my-markdown-rendered-view, .annotation-row .my-markdown-rendered-view, .my-markdown-rendered-view.md-in-library-sidebar { 
                     padding: 4px 8px !important; 
@@ -384,12 +471,25 @@ var ZoteroMarkdownAnnotations = {
                 annotation-items-pane .md-in-library-sidebar .md-typst img { max-width: 100%; }
                 annotation-row .my-markdown-rendered-view p, .annotation-row .my-markdown-rendered-view p, .my-markdown-rendered-view.md-in-library-sidebar p { margin: 0.3em 0 !important; }
                 annotation-row .my-markdown-rendered-view ol, annotation-row .my-markdown-rendered-view ul, .annotation-row .my-markdown-rendered-view ol, .annotation-row .my-markdown-rendered-view ul, .my-markdown-rendered-view.md-in-library-sidebar ol, .my-markdown-rendered-view.md-in-library-sidebar ul { margin: 0.3em 0 !important; padding-left: 14px !important; }
-                .comment .editor:has(> .md-tools .md-toggle-btn) { position: relative; }
-                .comment .editor:has(> .md-tools .md-toggle-btn) > .editor-toolbar { display: none !important; }
+                .comment .editor:has(> [data-md-rendered="true"]) > .editor-toolbar { display: none !important; }
                 .annotation-popup:has(.md-tools):not(.md-auto-popup) {
                     max-width: calc(100% - 20px) !important;
                     translate: var(--md-visible-offset, none);
                 }
+                /* A collapsed card has room for a few lines only. */
+                .expandable-editor:not(.expanded) .my-markdown-rendered-view :is(h1, h2, h3, h4, h5, h6) {
+                    font-size: 1em; margin: 0; padding: 0; border: 0;
+                }
+                .expandable-editor:not(.expanded) .my-markdown-rendered-view :is(p, ul, ol, li, blockquote, pre, table, .katex-display) {
+                    margin-block: 0 !important;
+                }
+                .comment .expandable-editor .editor .md-cm.content.text {
+                    display: block; padding: 0; color: inherit; background: var(--material-background); cursor: text;
+                    min-height: 0; overflow: hidden; user-select: text; box-sizing: border-box;
+                }
+                .preview .md-cm .cm-editor { font-size: 13px; }
+                .preview .md-cm .cm-scroller { line-height: 1.5; }
+                .preview .md-cm .cm-content { padding: 8px 6px 8px 2px; }
                 /* Keep Zotero's inline anchor and the user's preview size intact. */
                 .annotation-popup [contenteditable].md-source-editing {
                     width: 100% !important;
@@ -397,83 +497,131 @@ var ZoteroMarkdownAnnotations = {
                     max-height: var(--md-source-limit) !important;
                     min-height: 0 !important;
                     resize: none !important;
-                    font-size: 15px !important;
+                    font-size: 14px !important;
                     line-height: 1.5 !important;
                     padding: 12px !important;
                     overflow-wrap: anywhere;
                 }
                 .annotation-popup .editor .md-cm.content.text {
                     color: inherit;
-                    position: static;
-                    min-height: 0;
+                    position: relative;
                     padding: 0;
-                    height: clamp(100px, 36vh, 240px);
-                    max-height: var(--md-source-limit);
-                    min-width: 0;
+                    display: flex; flex-direction: column;
+                    max-height: min(380px, var(--md-source-limit, 380px));
+                    min-width: min(200px, 100%);
+                    min-height: min(72px, var(--md-source-limit, 72px));
+                    max-width: 100%;
+                    box-sizing: border-box;
+                    resize: none !important;
                     overflow: hidden;
                     cursor: text;
                     user-select: text;
                 }
-                .annotation-popup:has(.md-source-editing) {
+                .md-cm > .md-grip {
+                    position: absolute; bottom: 0; right: 0; width: 16px; height: 16px;
+                    z-index: 5; cursor: nwse-resize; touch-action: none; user-select: none;
+                }
+                .md-cm > .md-grip::before {
+                    content: ""; position: absolute; inset: 4px 0 0 4px;
+                    background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px);
+                    clip-path: polygon(100% 0, 100% 100%, 0 100%); opacity: .55;
+                }
+                .md-cm > .md-grip:hover { opacity: 1; }
+                .annotation-popup:is(.page-popup-top-center, .page-popup-bottom-center):has(.md-cm)::before,
+                .annotation-popup:is(.page-popup-top-center, .page-popup-bottom-center):has(.md-cm)::after {
+                    left: var(--md-arrow-x, 50%) !important;
+                }
+                .annotation-popup .editor .md-cm .cm-editor { height: auto; flex: 1 1 auto; min-height: 0; }
+                /* A height set with the resize grip may use all the available space. */
+                .annotation-popup .editor .md-cm.content.text:is([style^="height:"], [style*=" height:"]) { max-height: var(--md-source-limit); }
+                .annotation-popup:has(.md-source-editing, .my-markdown-rendered-view.md-in-popup) {
                     width: min(420px, calc(100% - 20px)) !important;
                 }
-                .md-cm .cm-editor { height: 100%; font-size: 15px; color: inherit; outline: none; }
+                .annotation-popup:has(.md-cm[style*="width:"], .my-markdown-rendered-view.md-in-popup[style*="width:"]) {
+                    width: fit-content !important;
+                }
+                .md-cm .cm-editor { height: 100%; font-size: 14px; color: inherit; outline: none; }
                 .md-cm .cm-scroller { overflow: auto; line-height: 1.6; font-family: inherit; }
-                .md-cm .cm-content { padding: 14px 12px; caret-color: currentColor; }
+                .md-cm .cm-editor .cm-gutters.cm-gutters-before {
+                    background: color-mix(in srgb, CanvasText 4%, Canvas);
+                    border-right: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+                    color: color-mix(in srgb, CanvasText 64%, Canvas);
+                    user-select: none;
+                }
+                .md-cm .cm-editor .cm-lineNumbers .cm-gutterElement {
+                    padding: 0 7px; min-width: 3ch; font: 12px/22.4px monospace;
+                    font-variant-numeric: tabular-nums;
+                }
+                .md-cm .cm-editor .cm-gutters .cm-activeLineGutter {
+                    color: CanvasText; background: color-mix(in srgb, AccentColor 19%, Canvas);
+                    box-shadow: inset 2px 0 AccentColor; font-weight: bold;
+                }
+                .md-cm .cm-content { min-width: 0; padding: 14px 12px 14px 4px; caret-color: currentColor; }
                 .md-cm .cm-md-bold, .md-cm [class*="cm-md-h"] { font-weight: bold; }
                 .md-cm .cm-md-h1 { font-size: 1.55em; }
                 .md-cm .cm-md-h2 { font-size: 1.3em; }
                 .md-cm .cm-md-h3 { font-size: 1.15em; }
-                .md-cm .cm-md-heading-marker { color: LinkText; font-family: monospace; }
+                .md-cm .cm-md-heading-marker { color: var(--md-link); font-family: monospace; }
                 .md-cm .cm-md-italic { font-style: italic; }
                 .md-cm .cm-md-strike { text-decoration: line-through; }
-                .md-cm .cm-md-link { color: LinkText; text-decoration: underline; }
+                .md-cm .cm-md-link { color: var(--md-link); text-decoration: underline; }
                 .md-cm .cm-md-code { font-family: monospace; background: color-mix(in srgb, currentColor 9%, transparent); }
-                .md-cm .cm-md-formula { cursor: pointer; max-width: 100%; overflow-x: auto; }
+                .md-cm .cm-md-formula { cursor: pointer; max-width: 100%; overflow-x: auto; white-space: normal; }
                 .md-cm .cm-md-formula > p { display: inline; margin: 0; }
-                .md-cm .cm-md-formula .katex-display { margin: .5em 0; overflow-x: auto; padding: 3px; }
+                /* A block here would push CodeMirror's widget buffers onto blank lines of their own. */
+                .md-cm .cm-md-formula .katex-display {
+                    display: inline-block !important; width: 100%; box-sizing: border-box; vertical-align: top;
+                    margin: 5px 0 !important; padding: 3px !important;
+                }
                 .md-cm .cm-md-formula img { max-width: 100%; }
-                /* Own a row in normal flow. Zotero controls the entire native header. */
+                /* Icons beside Zotero's own menu button. */
                 .md-tools {
-                    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
-                    box-sizing: border-box; width: 100%; padding: 3px 6px;
-                    font-size: 12px; line-height: 1.25; user-select: none;
+                    display: flex; align-items: center; gap: 2px; margin-inline: 6px 4px;
+                    font-size: 11px; line-height: 1; user-select: none;
                 }
-                .md-tools .md-choice, .md-tools .md-toggle-btn {
-                    color: inherit; background: transparent; padding: 2px 6px; min-height: 22px;
-                    font: inherit; cursor: pointer; border-radius: 5px;
-                    border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+                .md-tools button {
+                    display: grid; place-items: center; width: 24px; height: 20px; margin: -2px 0; padding: 0;
+                    color: inherit; background: transparent; border: 0; border-radius: 5px; opacity: .65;
                 }
-                .md-tools .md-choice { font-weight: 600; margin-inline-end: auto; }
-                .md-tools .md-choice:hover, .md-tools .md-toggle-btn:hover {
-                    background: color-mix(in srgb, currentColor 10%, transparent);
+                .md-tools button:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+                .md-tools button:disabled { opacity: .3; background: transparent; }
+                .md-tools button[aria-pressed="true"] {
+                    opacity: 1; color: var(--md-link);
+                    background: color-mix(in srgb, var(--md-link) 16%, transparent);
                 }
-                .md-tools .md-choice[aria-pressed="true"] {
-                    background: #3269c8; border-color: #3269c8; color: white;
+                .md-tools svg {
+                    width: 16px; height: 16px; fill: none; stroke: currentColor;
+                    stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; pointer-events: none;
                 }
-                .md-tools .md-save-state { font-size: 11px; opacity: .8; }
+                .md-tools .md-choice svg { width: 20px; height: 20px; }
+                .md-tools .md-save-state { opacity: .8; order: -1; }
                 .md-tools .md-save-state:empty { display: none; }
-                .md-tools .md-mode { order: 2; }
-                .md-tools .md-detach { order: 4; width: 24px; padding: 0; display: grid; place-items: center; }
-                .md-detach > svg {
-                    width: 18px; height: 18px; fill: none; stroke: currentColor;
-                    stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; pointer-events: none;
+                .md-tools .md-toggle-btn:not(.md-open-split) {
+                    width: auto; min-width: 24px; padding-inline: 5px; white-space: nowrap;
                 }
-                .md-tools .md-toggle-btn:not(.md-mode):not(.md-detach) { order: 3; }
-                .editor:not(:has(> .md-source-editing)) > .md-tools .md-mode,
-                .expandable-editor:not(.expanded) .md-tools { display: none !important; }
+                .md-tools .md-mode { order: 2; }
+                .md-tools .md-toggle-btn:not(.md-mode):not(.md-open-split) { order: 3; }
+                .md-tools .md-open-split { order: 4; }
+                .preview:not(:has(.comment .md-source-editing)) .md-tools .md-mode,
+                .preview:has(> .comment .content:empty) .md-tools .md-toggle-btn:not(.md-mode):not(.md-open-split),
+                .preview:not(:has(> .comment)) .md-tools,
+                .preview:has(> .comment .expandable-editor:not(.expanded)) .md-tools { display: none !important; }
+                .tags [data-md-switch] { display: none; }
+                .tags[data-md-empty]::before { content: attr(data-md-empty); }
+                .preview:has(> .comment .expandable-editor:not(.expanded)) .tags[data-md-empty] { display: none; }
                 .md-in-popup .katex-display > .katex { width: max-content; margin-inline: auto; }
                 .md-auto-popup { width: var(--md-width) !important; max-width: none !important; min-width: 0 !important; translate: var(--md-offset); }
                 .md-auto-popup .my-markdown-rendered-view.md-in-popup { max-height: var(--md-height, 380px) !important; }
-                .my-markdown-rendered-view.md-in-popup { resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
+                .my-markdown-rendered-view.md-in-popup { font-size: 14px; resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
                 [contenteditable].md-in-popup { resize: both !important; overflow: auto !important; max-height: 380px; box-sizing: border-box !important; }
                 
-                .my-markdown-rendered-view h1 { font-size: 1.4em; font-weight: bold; margin: 0.6em 0 0.3em 0; border-bottom: 1px solid #ccc; padding-bottom: 0.2em; }
-                .my-markdown-rendered-view h2 { font-size: 1.25em; font-weight: bold; margin: 0.5em 0 0.3em 0; border-bottom: 1px solid #eee; padding-bottom: 0.2em; }
+                .my-markdown-rendered-view h1 { font-size: 1.4em; font-weight: bold; margin: 0.6em 0 0.3em 0; border-bottom: 1px solid var(--md-rule); padding-bottom: 0.2em; }
+                .my-markdown-rendered-view h2 { font-size: 1.25em; font-weight: bold; margin: 0.5em 0 0.3em 0; border-bottom: 1px solid var(--md-rule); padding-bottom: 0.2em; }
                 .my-markdown-rendered-view h3 { font-size: 1.1em; font-weight: bold; margin: 0.5em 0 0.2em 0; }
                 .my-markdown-rendered-view h4, .my-markdown-rendered-view h5, .my-markdown-rendered-view h6 { font-size: 1em; font-weight: bold; margin: 0.4em 0 0.2em 0; }
-                .my-markdown-rendered-view hr { border: none; border-top: 1px solid #ccc; margin: 0.8em 0; display: block; }
-                .my-markdown-rendered-view blockquote { border-left: 3px solid #ccc; margin: 0.4em 0; padding-left: 8px; color: #666; }
+                .my-markdown-rendered-view hr { border: none; border-top: 1px solid var(--md-rule); margin: 0.8em 0; display: block; }
+                .my-markdown-rendered-view blockquote { border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent); margin: 0.4em 0; padding-left: 8px; color: color-mix(in srgb, currentColor 72%, transparent); }
+                .my-markdown-rendered-view a { color: var(--md-link); }
                 
                 .my-markdown-rendered-view ol, .my-markdown-rendered-view ul {
                     padding-left: 18px !important;
@@ -482,6 +630,14 @@ var ZoteroMarkdownAnnotations = {
                 .my-markdown-rendered-view ol { list-style-type: decimal !important; }
                 .my-markdown-rendered-view ul { list-style-type: disc !important; }
                 .my-markdown-rendered-view li { margin-bottom: 0.2em !important; display: list-item !important; }
+                .cell-text .katex, .tab-name .katex { line-height: 1; }
+                /* These clip what leaves the line, such as the limits of a sum. */
+                .cell:has(> .cell-text .katex), .cell-text:has(> .katex, > * > .katex), .tab-name:has(> .katex, > * > .katex) { padding-block: 6px; margin-block: -6px; }
+                item-pane-header .md-title { flex: 1; cursor: text; overflow-wrap: anywhere; box-sizing: border-box; min-width: 0;
+                    padding: var(--editable-text-padding-block) calc(var(--editable-text-padding-inline) + 1px); }
+                item-pane-header .title:not(:focus-within):has(> .md-title) > editable-text {
+                    position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; overflow: hidden; }
+                item-pane-header .title:focus-within > .md-title { display: none; }
                 .katex { font-family: "Cambria Math", "Latin Modern Math", serif !important; font-size: 1.1em; }
                 
                 .md-typst { overflow-x: auto; margin: 0.3em 0; }
@@ -602,7 +758,7 @@ var ZoteroMarkdownAnnotations = {
 
                     let rDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : node.nextElementSibling;
 
-                    if (!anno?.hasTag?.(markdownTag) || !needsPreview(rawSource)) {
+                    if (!(anno?.getTags && ui.itemMarkdownOn(anno)) || !needsPreview(rawSource)) {
                         revisions.delete(row);
                         if (rDiv?.classList.contains('my-markdown-rendered-view')) rDiv.remove();
                         node.style.display = '';
@@ -667,6 +823,55 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
 
+            const quoteSelector = '.preview .text .content[contenteditable]';
+            function quoteView(doc, source) {
+                const view = createHTML(doc, 'div');
+                view.className = 'my-markdown-rendered-view md-quote';
+                view.dataset.source = source;
+                return view;
+            }
+            function renderQuote(node) {
+                const old = node.parentNode.querySelector(':scope > .md-quote');
+                // Leave the old copy hidden by CSS until editing ends.
+                if (node.getAttribute('contenteditable') === 'true') return;
+                const doc = node.ownerDocument;
+                const reader = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc);
+                const annotation = reader?._internalReader?._annotationManager?._getAnnotationByID(node.id);
+                // Refresh the matching editor even when the sidebar retains focus.
+                if (annotation) quoteRefresh.get(reader.itemID + ':' + node.id)?.();
+                const enabled = annotation && ui.markdownOn(annotation.tags, annotation.comment);
+                const source = enabled ? ui.quoteMarkdown(annotation.text) : '';
+                if (old?.dataset.source === source) return;
+                old?.remove();
+                revisions.delete(node);
+                if (!source) return;
+                const view = quoteView(doc, source);
+                view.title = tr('双击可修改原文，公式写成 $…$');
+                node.parentNode.appendChild(view);
+                renderInto(view, source, node);
+            }
+            function renderRowQuote(row, doc) {
+                const quote = row.querySelector('.quote');
+                if (!quote) return;
+                const annotation = row.annotation;
+                const old = quote.querySelector(':scope > .md-quote');
+                const source = annotation?.getTags && ui.itemMarkdownOn(annotation) ? ui.quoteMarkdown(annotation.annotationText) : '';
+                if (old?.dataset.source === source || (!old && !source)) return;
+                revisions.delete(quote);
+                old?.remove();
+                let original = quote.querySelector(':scope > .md-quote-source');
+                if (!source) return original?.replaceWith(...original.childNodes);
+                if (!original) {
+                    original = createHTML(doc, 'span');
+                    original.className = 'md-quote-source';
+                    original.append(...quote.childNodes);
+                    quote.appendChild(original);
+                }
+                const view = quoteView(doc, source);
+                quote.appendChild(view);
+                renderInto(view, source, quote);
+            }
+
             function getNodeRawText(node) {
                 if (!node) return '';
                 if (node.value !== undefined) return node.value;
@@ -697,7 +902,7 @@ var ZoteroMarkdownAnnotations = {
                 (slot, text, alive) => compileTypst(slot, text, win, alive), 2 * 1024 * 1024, wake);
 
             const revisions = new WeakMap();
-            function renderInto(element, text, owner, explicit = false) {
+            function renderInto(element, text, owner, explicit = false, finish) {
                 const revision = {};
                 revisions.set(owner, revision);
                 const preview = needsPreview(text);
@@ -709,7 +914,7 @@ var ZoteroMarkdownAnnotations = {
                     return priorityFor(owner, explicit);
                 };
                 markdown.submit(text, priority, (html, error) => {
-                    if (error) { element.textContent = text; element.title = error; return; }
+                    if (error) { element.textContent = text; element.title = error; finish?.('formulaError'); return; }
                     if (html.includes('class="katex')) ensureFonts(element.ownerDocument);
                     // Markdown-it ends paragraphs with a newline. CodeMirror preserves
                     // whitespace, so inline widgets need just the paragraph contents.
@@ -718,12 +923,13 @@ var ZoteroMarkdownAnnotations = {
                     }
                     setSafeHTML(element, html, element.ownerDocument, win);
                     configurePopup(element);
-                    if (!html.includes('md-typst')) return;
+                    if (!html.includes('md-typst')) { finish?.('latex'); return; }
                     for (const node of element.querySelectorAll('.md-typst')) {
                         const source = node.textContent;
                         const code = node.localName === 'code' ? '$' + source + '$' : source;
                         typst.submit(code, priority, (url, failure) => {
                             if (failure) {
+                                finish?.('formulaError');
                                 node.title = 'Typst: ' + failure;
                                 node.classList.add('md-typst-error');
                                 return;
@@ -731,28 +937,50 @@ var ZoteroMarkdownAnnotations = {
                             // The SVG stays inside an inert image in the preview.
                             const img = createHTML(node.ownerDocument, 'img');
                             img.alt = source;
-                            img.onerror = () => { node.title = 'Typst: SVG load failed'; };
+                            img.onerror = () => { finish?.('formulaError'); node.title = 'Typst: SVG load failed'; };
                             img.onload = () => {
                                 if (disposed || priority() < 0 || !node.isConnected) return;
                                 node.replaceChildren(img);
+                                finish?.('typst');
                                 const view = node.closest('.md-in-popup');
                                 if (view) fitFormulaPopup(view);
                             };
                             img.src = url;
-                        });
+                        }, explicit);
                     }
-                });
+                }, explicit);
             }
             // Only a mounted editor holds a view. The document owns its CodeMirror sandbox.
             const live = new Map();
-            const suite = {};
-            const snippetKey = 'extensions.zotero.mdAnnotations.rules.';
-            let reloadSnippets = true;
-            const onRulesChanged = () => { reloadSnippets = true; };
-            Services.prefs.addObserver(snippetKey, onRulesChanged);
+            // One lazy rule set per main window. Neither preferences nor the
+            // loader run on input. Plain editors never mount the CM extensions.
+            const completionPref = 'extensions.zotero.mdAnnotations.completion.';
+            let suite;
+            function completionRules() {
+                if (suite !== undefined) return suite;
+                suite = null;
+                if (!Services.prefs.getBoolPref(completionPref + 'enabled', false)) return null;
+                try {
+                    const scope = {};
+                    Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', scope);
+                    const rules = JSON.parse(Services.prefs.getStringPref(completionPref + 'rules', '{}'));
+                    scope.LatexSuite.configure(rules.latex, rules.typst, rules.options);
+                    suite = scope.LatexSuite;
+                } catch (error) {
+                    logToFile('Math completion disabled: ' + error);
+                }
+                return suite;
+            }
+            function updateCompletion() {
+                suite = undefined;
+                for (const {editor} of live.values()) {
+                    try { editor.setCompletion(completionRules()); }
+                    catch (error) { logToFile('Math completion settings: ' + error); }
+                }
+            }
             // Zotero's reader handles Backspace/Delete in window capture, before
             // CodeMirror's DOM listeners. Dispatch to CM exactly once, even on an
-            // empty line, independently of the snippet preference.
+            // empty line. Leave composition keystrokes to the input method.
             function protectDelete(event) {
                 if (event.key !== 'Backspace' && event.key !== 'Delete') return;
                 const target = event.originalTarget || event.target;
@@ -767,18 +995,14 @@ var ZoteroMarkdownAnnotations = {
                     }
                 }
             }
-            function onSnippet(event) {
-                if (!live.size || !event.target.closest?.('.md-cm') ||
-                    !Services.prefs.getBoolPref('extensions.zotero.mdAnnotations.latexSuite', true)) return;
-                if (!suite.LatexSuite) Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', suite);
-                if (reloadSnippets) {
-                    reloadSnippets = false;
-                    const read = type => Services.prefs.getStringPref(snippetKey + type, suite.LatexSuite.builtins[type]);
-                    try { suite.LatexSuite.configure(read('latex'), read('typst')); }
-                    catch (e) { logToFile('Snippet configuration: ' + e.message); }
-                }
+            // The reader moves its focus with Tab before the editor sees the key. Look at it
+            // one level up. Take it only for list indentation or a formula jump.
+            function editorTab(event) {
+                if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.keyCode === 229) return;
+                const target = event.originalTarget || event.target;
+                if (!target?.closest?.('.md-cm')) return;
                 for (const {host, editor} of live.values()) {
-                    if (host.contains(event.target) && editor.handle(event, suite.LatexSuite)) {
+                    if (host.contains(target) && editor.tabKey(event)) {
                         event.preventDefault();
                         event.stopImmediatePropagation();
                         return;
@@ -796,6 +1020,9 @@ var ZoteroMarkdownAnnotations = {
             function loadEditor(frame) {
                 const scope = new Cu.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(), {sandboxPrototype: frame,
                     sandboxName: 'Markdown annotation editor', wantXrays: true});
+                scope.editorLabels = Cu.cloneInto({
+                    markdown: tr('Markdown 批注'), plain: tr('批注'), edit: tr('点击编辑源码')
+                }, scope);
                 Services.scriptloader.loadSubScriptWithOptions(rootURI + 'lib/editor.js',
                     {target: scope, allowUnsafeURL: true});
                 return scope.AnnotationEditor;
@@ -807,12 +1034,14 @@ var ZoteroMarkdownAnnotations = {
                 // An already-open tab may have registered its capture handler first.
                 // Zotero 11 exempts .content inside .text even when a comment is empty.
                 host.className = 'md-cm content text';
+                // Carry a manually resized preview into the live/source editor.
+                host.style.width = node.style.width;
+                host.style.height = node.style.height;
                 // Keep native rich-text shortcuts from modifying the hidden field.
                 host.addEventListener('keydown', e => {
                     if (e.key !== 'Escape') e.stopPropagation();
                 });
                 const id = node.id;
-                const initial = getNodeRawText(node);
                 node.after(host);
                 node.style.display = 'none';
                 try {
@@ -824,12 +1053,12 @@ var ZoteroMarkdownAnnotations = {
                     // The native field can be detached or reused before the popup's
                     // mutation observer runs. Always commit to the captured key.
                     let last = original.comment || '', dirty = false;
-                    const bar = node.parentElement.querySelector('.md-tools');
+                    const bar = toolbars.get(node);
                     const label = createHTML(doc, 'span');
                     label.className = 'md-save-state';
                     const schedule = ui.draftSchedule(win, commit, () => {
                         dirty = true;
-                        label.textContent = '待保存';
+                        label.textContent = tr('待保存');
                     });
                     function commit() {
                         if (!dirty) return true;
@@ -854,13 +1083,17 @@ var ZoteroMarkdownAnnotations = {
                             label.textContent = '';
                             return true;
                         } catch (error) {
-                            label.textContent = '未保存，请复制正文';
+                            label.textContent = '⚠';
+                            label.title = tr('未保存，请复制正文');
                             logToFile('Popup save: ' + error.message);
                             return false;
                         }
                     }
-                    const editor = state.cm.mount(host, initial, schedule.changed, (element, text) =>
-                        renderInto(element, text, element, true));
+                    // The native field turns <b>, <i>, <sub> and <sup> into elements, so its
+                    // text would drop them. Edit the stored comment, like the detached window.
+                    const editor = state.cm.mount(host, last, schedule.changed, (element, text) =>
+                        renderInto(element, text, element, true), false, null, false, completionRules());
+                    schedule.watch(host);
                     const flush = schedule.flush;
                     const onKey = e => {
                         if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.isComposing ||
@@ -871,20 +1104,41 @@ var ZoteroMarkdownAnnotations = {
                     };
                     bar?.appendChild(label);
                     host.addEventListener('focusout', e => {
-                        if (!host.contains(e.relatedTarget) && !bar?.contains(e.relatedTarget)) flush();
+                        if (!host.contains(e.relatedTarget) && !bar?.contains(e.relatedTarget)) schedule.auto();
                     });
-                    frame.addEventListener('blur', flush);
+                    frame.addEventListener('blur', schedule.auto);
                     frame.addEventListener('keydown', onKey, true);
-                    live.set(node, {host, editor, id, reader, flush, get dirty() { return dirty; }, finish() {
-                        frame.removeEventListener('blur', flush);
+                    live.set(node, {host, editor, id, reader, flush, comment: () => manager._getAnnotationByID(id)?.comment, keepEditor() {
+                        // Compare with the reader model, not its re-serialized HTML.
+                        return dirty || schedule.composing() || host.contains(doc.activeElement) ||
+                            ui.sameComment(manager._getAnnotationByID(id)?.comment, last);
+                    }, finish() {
+                        frame.removeEventListener('blur', schedule.auto);
                         frame.removeEventListener('keydown', onKey, true);
                         label.remove();
-                        if (!flush()) {
+                        if (!flush() && editor.text().trim()) {
                             const draft = editor.text();
-                            win.setTimeout(() => win.prompt('原批注已更改，未覆盖。请复制未保存的草稿：', draft), 0);
+                            win.setTimeout(() => win.prompt(tr('原批注已更改，未覆盖。请复制未保存的草稿：'), draft), 0);
                         }
                     }});
                     fitSource(node);
+                    const popup = host.closest('.annotation-popup');
+                    if (popup) {
+                        installPopupGrip(host, popup);
+                        let placed = popup.style.transform;
+                        const moved = new frame.MutationObserver(() => {
+                            if (placed === popup.style.transform) return;
+                            placed = popup.style.transform;
+                            constrainPopup(popup);
+                        });
+                        const sized = new frame.ResizeObserver(() => {
+                            if (host.isConnected) return constrainPopup(popup);
+                            sized.disconnect();
+                            moved.disconnect();
+                        });
+                        moved.observe(popup, {attributes: true, attributeFilter: ['style']});
+                        sized.observe(host);
+                    }
                 } catch (e) {
                     logToFile('CodeMirror: ' + e + ' ' + e.stack);
                     stopLive(node);
@@ -892,6 +1146,40 @@ var ZoteroMarkdownAnnotations = {
                     node.style.display = '';
                     node.focus();
                 }
+            }
+            function installPopupGrip(host, popup) {
+                const grip = createHTML(host.ownerDocument, 'div');
+                grip.className = 'md-grip';
+                host.append(grip);
+                let drag;
+                grip.addEventListener('pointerdown', e => {
+                    if (e.button !== 0 || drag) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    grip.setPointerCapture(e.pointerId);
+                    const rect = popup.getBoundingClientRect();
+                    const pane = popup.parentElement.getBoundingClientRect();
+                    const arrow = parseFloat(popup.style.getPropertyValue('--md-arrow-x')) || rect.width / 2;
+                    drag = {id: e.pointerId, x: e.clientX, y: e.clientY, width: rect.width,
+                        height: host.offsetHeight, maxWidth: pane.width - 20,
+                        pinnedWidth: Math.max(0, rect.width - 2 * arrow),
+                        leftSpace: Math.max(0, rect.left - pane.left - 10)};
+                });
+                grip.addEventListener('pointermove', e => {
+                    if (drag?.id !== e.pointerId) return;
+                    e.stopPropagation();
+                    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+                    // A centered popup expands on both sides until it hits the pane edge.
+                    const extra = popup.matches('.page-popup-top-center, .page-popup-bottom-center')
+                        ? Math.min(dx + drag.pinnedWidth, drag.leftSpace) : 0;
+                    if (dx || host.style.width) host.style.width =
+                        Math.max(200, Math.min(drag.maxWidth, drag.width + dx + extra)) + 'px';
+                    if (dy || host.style.height) host.style.height =
+                        Math.max(72, Math.min(parseFloat(host.style.getPropertyValue('--md-source-limit')) || 380,
+                            drag.height + dy)) + 'px';
+                });
+                grip.addEventListener('lostpointercapture', () => { drag = null; });
+                grip.addEventListener('click', e => e.stopPropagation());
             }
             function fitSource(node) {
                 const popup = node._mdPopupContainer;
@@ -958,9 +1246,11 @@ var ZoteroMarkdownAnnotations = {
             }
             let disposed = false;
             let syncing = Boolean(Zotero.Sync.Runner.syncInProgress);
-            let frameId = null;
+            let frameId = null, fastTimer = null;
             function priorityFor(node, explicit = false) {
                 const doc = node.ownerDocument;
+                // A library card is observed as a whole, including its quote.
+                if (doc === win.document && node.classList.contains('quote')) node = node.closest(rowSelector) || node;
                 const state = documents.get(doc);
                 if (!state && explicit && !disposed && node.isConnected && notes.size) {
                     for (const child of notes.values()) if (!Cu.isDeadWrapper(child) && !child.closed && child.document === doc) return 0;
@@ -971,8 +1261,18 @@ var ZoteroMarkdownAnnotations = {
                 if (!visible.has(node) || syncing || state.scrolling) return Infinity;
                 return 1;
             }
-            function wake() {
-                if (!disposed && frameId === null) frameId = win.requestAnimationFrame(flush);
+            function wake(interactive = false) {
+                if (disposed || fastTimer !== null) return;
+                // The PDF window may be in the background while a detached
+                // editor is focused. Do not wait for two PDF animation frames.
+                if (interactive === true) {
+                    if (frameId !== null) win.cancelAnimationFrame(frameId);
+                    frameId = null;
+                    fastTimer = win.setTimeout(() => {
+                        fastTimer = null;
+                        if (!disposed) flush();
+                    }, 0);
+                } else if (frameId === null) frameId = win.requestAnimationFrame(flush);
             }
             // A narrow split can leave Zotero's own menu outside the pane when
             // returning to native text. Preserve the reader's transform and shift only overflow.
@@ -981,8 +1281,18 @@ var ZoteroMarkdownAnnotations = {
                 if (!pane || !popup.isConnected || popup.classList.contains('md-auto-popup')) return;
                 popup.style.removeProperty('--md-visible-offset');
                 const frame = pane.getBoundingClientRect(), box = popup.getBoundingClientRect();
-                const dx = Math.max(frame.left + 10 - box.left, Math.min(0, frame.right - box.right - 10));
-                const dy = Math.max(frame.top + 10 - box.top, Math.min(0, frame.bottom - box.bottom - 10));
+                // Zotero places a popup once. One above its annotation then has to grow upwards.
+                const {transform} = popup.style;
+                if (popup._mdPlaced?.transform !== transform) popup._mdPlaced = {transform, height: box.height, width: box.width};
+                const lift = popup.matches('.page-popup-top-center') ? popup._mdPlaced.height - box.height : 0;
+                const centered = popup.matches('.page-popup-top-center, .page-popup-bottom-center') &&
+                    popup.querySelector('.md-cm');
+                const shift = centered ? (popup._mdPlaced.width - box.width) / 2 : 0;
+                const dx = Math.max(frame.left + 10 - box.left, Math.min(shift, frame.right - box.right - 10));
+                if (centered) popup.style.setProperty('--md-arrow-x',
+                    Math.max(14, Math.min(box.width - 14, popup._mdPlaced.width / 2 - dx)) + 'px');
+                else popup.style.removeProperty('--md-arrow-x');
+                const dy = Math.max(frame.top + 10 - box.top, Math.min(lift, frame.bottom - box.bottom - 10));
                 if (dx || dy) popup.style.setProperty('--md-visible-offset', dx + 'px ' + dy + 'px');
             }
             // Zotero 11 normally repositions annotation popups on every PDF scroll.
@@ -1041,6 +1351,8 @@ var ZoteroMarkdownAnnotations = {
                     geometry.disconnect();
                     moved.disconnect();
                     popup.style.removeProperty('--md-visible-offset');
+                    popup.style.removeProperty('--md-arrow-x');
+                    delete popup._mdPlaced;
                     scrollTarget?.removeEventListener('scroll', close);
                     state.popups.delete(popup);
                 });
@@ -1054,7 +1366,8 @@ var ZoteroMarkdownAnnotations = {
                     urgent.add(node);
                 } else {
                     // Observe the stable wrapper, as the source is hidden during preview.
-                    const target = node.matches(rowSelector) ? node : node.closest('.comment') || node.parentElement;
+                    const target = node.matches(rowSelector) ? node :
+                        node.closest('.comment, .text') || node.parentElement;
                     if (state.sources.get(target) !== node) {
                         state.sources.set(target, node);
                         state.intersection.observe(target);
@@ -1081,6 +1394,10 @@ var ZoteroMarkdownAnnotations = {
                 typst.pump();
             }
             const titleViews = new Map();
+            const detachTitles = titleMath?.attach(win, () => {
+                injectStyle(win.document);
+                ensureFonts(win.document);
+            });
             function attachTitles() {
                 if (disposed) return;
                 const tree = win.ZoteroPane?.itemsView;
@@ -1089,12 +1406,23 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
             Promise.all([Zotero.uiReadyPromise, win.ZoteroPane?.loadedPromise])
-                .then(attachTitles).catch(e => logToFile(e.message));
+                .then(() => {
+                    attachTitles();
+                    if (!disposed) titleMath?.refreshTabs(win);
+                }).catch(e => logToFile(e.message));
             const listener = Zotero.Notifier.registerObserver({
                 notify(event, type, ids) {
                     if (type === 'tab' && event === 'select') {
                         for (const editing of live.values()) editing.flush?.();
+                        for (const panel of panels.values()) panel.save();
                         win.setTimeout(attachTitles, 0);
+                    }
+                    if (type === 'item') {
+                        if (!['delete', 'trash', 'modify'].includes(event)) return;
+                        for (const check of [...itemChecks.values()]) {
+                            try { check(); } catch (error) { Zotero.logError(error); }
+                        }
+                        return;
                     }
                     if (type === 'item-tag') {
                         const changed = new Set(ids.map(id => String(id).split('-')[0]));
@@ -1109,18 +1437,18 @@ var ZoteroMarkdownAnnotations = {
                     }
                     wake();
                 }
-            }, ['sync', 'tab', 'item-tag'], 'md-annotations');
+            }, ['sync', 'tab', 'item-tag', 'item'], 'md-annotations');
             function discover(root) {
                 if (!root?.isConnected || root.closest(own)) return;
                 const main = root.ownerDocument === win.document;
-                const selector = main ? editorSelector + ', ' + rowSelector + ', iframe, browser' : editorSelector;
+                const selector = main ? editorSelector + ', ' + rowSelector + ', iframe, browser' : editorSelector + ', ' + quoteSelector;
                 const visit = element => {
                     if (element.closest(own)) return;
                     if (main && element.matches('iframe, browser')) {
                         attachReader(element);
                     } else if (main && element.matches(rowSelector)) {
                         attachTitles();
-                        if (element.querySelector('.comment')) enqueue(element);
+                        if (element.querySelector('.comment, .quote')) enqueue(element);
                     } else if (!element.closest('annotation-row')) {
                         enqueue(element);
                     }
@@ -1137,11 +1465,33 @@ var ZoteroMarkdownAnnotations = {
             function onLoad(event) {
                 if (event.target?.URL?.startsWith('resource://zotero/reader/reader.html')) watch(event.target);
             }
+            // Zotero moves a loaded reader tab between windows without reloading it.
+            // The source window sees pagehide and the target pageshow: hand it over.
+            function onMove(event) {
+                const doc = event.target;
+                if (!event.persisted || doc === win.document) return;
+                if (event.type === 'pageshow') {
+                    if (doc.URL?.startsWith('resource://zotero/reader/reader.html')) watch(doc);
+                } else if (documents.has(doc)) {
+                    for (const panel of panels.values()) {
+                        if (panel.doc === doc) panel.dispose();
+                    }
+                    documents.get(doc).unload();
+                    cleanDocument(doc);
+                }
+            }
             function watch(doc) {
                 if (documents.has(doc) || !doc.documentElement) return;
                 const main = doc === win.document;
                 const frame = doc.defaultView;
                 const stopNoteClicks = !main && watchAnnotationClicks(doc);
+                let releaseText;
+                const owner = !main && Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc);
+                owner?._initPromise?.then(() => {
+                    const manager = owner._internalReader?._annotationManager;
+                    if (!manager || documents.get(doc) !== state) return;
+                    releaseText = ui.guardTypedText(manager, readerAccess(frame));
+                }).catch(e => logToFile(e.message));
                 const sources = new WeakMap();
                 const intersection = new frame.IntersectionObserver(entries => {
                     for (const entry of entries) {
@@ -1173,11 +1523,14 @@ var ZoteroMarkdownAnnotations = {
                 )?.tabID;
                 function onBlur(event) {
                     const editor = event.target;
+                    if (!main && editor.matches?.(quoteSelector)) enqueue(editor);
                     if (!editor.closest?.(own) && editor.matches?.(editorSelector) && !editor.dataset.mdRendered) enqueue(editor);
                 }
                 doc.addEventListener('focusout', onBlur);
                 frame.addEventListener('keydown', protectDelete, true);
-                frame.addEventListener('keydown', onSnippet, true);
+                const outer = main ? null : frame.docShell?.chromeEventHandler;
+                outer?.addEventListener('keydown', editorTab, true);
+                if (!main) doc.addEventListener('keydown', editCard, true);
                 const state = { sources, intersection, tab, scrolling: false, popups: new Map() };
                 doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
                 doc.addEventListener('visibilitychange', wake);
@@ -1197,11 +1550,14 @@ var ZoteroMarkdownAnnotations = {
                             const card = el.closest('.annotation-popup, .preview');
                             const source = card?.querySelector(editorSelector);
                             if (source && !source.closest(own)) enqueue(source);
+                            const quote = card?.querySelector('.text .content[contenteditable]');
+                            if (quote) enqueue(quote);
                         }
                         const row = main && el.closest(rowSelector);
-                        const editor = row || el.closest(editorSelector);
+                        const editor = row || el.closest(editorSelector) || (!main && el.closest(quoteSelector));
                         if (editor) {
-                            if (editor !== doc.activeElement || record.attributeName === 'id') enqueue(editor);
+                            if (editor !== doc.activeElement || record.attributeName === 'id' ||
+                                record.attributeName === 'contenteditable') enqueue(editor);
                             continue;
                         }
                         if (record.type === 'childList') {
@@ -1221,14 +1577,17 @@ var ZoteroMarkdownAnnotations = {
                         target.querySelectorAll('.my-markdown-rendered-view.md-in-popup').forEach(fitFormulaPopup);
                     }
                 });
-                const unload = () => {
+                const unload = event => {
+                    if (event && event.target !== doc) return;
                     if (stopNoteClicks) stopNoteClicks();
+                    if (releaseText && !Cu.isDeadWrapper(owner._iframeWindow)) releaseText();
                     win.clearTimeout(idle);
                     doc.removeEventListener('scroll', onScroll, true);
                     doc.removeEventListener('visibilitychange', wake);
                     doc.removeEventListener('focusout', onBlur);
                     frame.removeEventListener('keydown', protectDelete, true);
-                    frame.removeEventListener('keydown', onSnippet, true);
+                    outer?.removeEventListener('keydown', editorTab, true);
+                    doc.removeEventListener('keydown', editCard, true);
                     for (const detach of state.popups.values()) detach();
                     intersection.disconnect();
                     resize.disconnect();
@@ -1245,6 +1604,10 @@ var ZoteroMarkdownAnnotations = {
             }
             // Detached notes share the worker queues, but never depend on the popup DOM.
             const notes = new Map();
+            const quoteRefresh = new Map();
+            const closeDetached = new WeakMap();
+            const itemChecks = new Map();
+            const panels = new Map();
             function editablePDFAnnotation(reader, key) {
                 if (reader?.type !== 'pdf') return;
                 const manager = reader._internalReader?._annotationManager;
@@ -1257,7 +1620,20 @@ var ZoteroMarkdownAnnotations = {
                 const annotation = editablePDFAnnotation(reader, node.id);
                 if (annotation) return {reader, annotation};
             }
-            function openNoteWindow(reader, annotation, view) {
+            function splitEditorFor(node) {
+                if (!panels.size) return;
+                const context = noteContext(node);
+                const panel = context && panels.get(context.reader);
+                if (panel && panel.id === context.reader.itemID + ':' + node.id) return panel;
+            }
+            function focusSplitEditor(node) {
+                const panel = splitEditorFor(node);
+                if (!panel) return false;
+                panel.frame.contentWindow.focus();
+                panel.frame.contentDocument.querySelector('.cm-content')?.focus();
+                return true;
+            }
+            function openNoteWindow(reader, annotation, view, docked = false) {
                 for (const editing of live.values()) {
                     if (editing.reader === reader && editing.id === annotation.id && !editing.flush()) return;
                 }
@@ -1278,47 +1654,101 @@ var ZoteroMarkdownAnnotations = {
                     }, 32);
                 };
                 const id = reader.itemID + ':' + annotation.id;
+                const previous = panels.get(reader);
+                // Replace the pane for a different split or pop out its own annotation.
+                if (previous && (docked ? previous.id !== id : previous.id === id)) {
+                    previous.requestClose(() => {
+                        const next = editablePDFAnnotation(reader, annotation.id);
+                        if (next && !disposed && reader._window === win && !reader._isTabClosed) {
+                            openNoteWindow(reader, next, view, docked);
+                        }
+                    });
+                    return;
+                }
                 const existing = notes.get(id);
                 if (existing && !Cu.isDeadWrapper(existing) && !existing.closed) {
+                    // Move a detached draft into the pane only after a confirmed save.
+                    if (docked && closeDetached.has(existing)) {
+                        closeDetached.get(existing)(() => {
+                            const next = editablePDFAnnotation(reader, annotation.id);
+                            if (next && !disposed && reader._window === win && !reader._isTabClosed) {
+                                openNoteWindow(reader, next, view, true);
+                            }
+                        });
+                        return;
+                    }
                     existing.focus();
+                    existing.document.querySelector(".cm-content")?.focus();
                     closePopup();
                     return;
                 }
-                const api = {Zotero, Services, Cu, Cc, Ci, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment};
+                const api = {Zotero, Services, Cu, Cc, Ci, IOUtils, win, logToFile, draftSchedule: ui.draftSchedule, sameComment: ui.sameComment, quoteMarkdown: ui.quoteMarkdown,
+                    markdownOn: ui.markdownOn, markdownTags: ui.markdownTags, itemMarkdownOn: ui.itemMarkdownOn};
+                Services.scriptloader.loadSubScript(rootURI + 'lib/strings.js', api);
+                Services.scriptloader.loadSubScript(rootURI + 'lib/diagnostics.js', api);
                 Services.scriptloader.loadSubScript(rootURI + 'lib/note-window.js', api);
+                let panel;
+                if (docked) {
+                    Services.scriptloader.loadSubScript(rootURI + 'lib/split-pane.js', api);
+                    panel = api.createSplit(reader);
+                    panel.id = id;
+                    panel.doc = reader._iframe.contentDocument;
+                    panels.set(reader, panel);
+                }
                 const child = api.openNote(reader, annotation, {
+                    panel,
+                    detach: () => openNoteWindow(reader, annotation, view),
                     url: 'resource://' + typstHost + '/note.xhtml',
-                    mount(doc, host, initial, onChange, plain) {
+                    diagnostics: (child, host, mode) => api.createDiagnostics(child, host, mode, {
+                        plugin: ZoteroMarkdownAnnotations.version, zotero: Zotero.version, os: Services.appinfo.OS
+                    }),
+                    mount(doc, host, initial, onChange, plain, probe, showNumbers) {
                         injectStyle(doc);
                         const frame = doc.defaultView;
                         const cm = loadEditor(frame);
                         const editor = cm.mount(host, initial, onChange, (element, text) =>
-                            renderInto(element, text, element, true), plain);
+                            renderInto(element, text, element, true, probe.begin?.()), plain, probe, showNumbers, completionRules());
                         live.set(host, {host, editor});
-                        const snippets = event => {
-                            if (!plain) onSnippet(event);
-                        };
-                        frame.addEventListener('keydown', snippets, true);
                         frame.addEventListener('unload', () => {
                             live.delete(host);
                             editor.destroy();
                         }, {once: true});
-                        return {
-                            ...editor,
-                            setMarkdown(enabled) {
-                                editor.setMarkdown(enabled);
-                                plain = !enabled;
-                            }
-                        };
+                        return editor;
                     },
-                    ready: closePopup,
-                    release: () => { if (notes.get(id) === child) notes.delete(id); }
+                    renderQuote: (element, source) => renderInto(element, source, element, true),
+                    ready(refresh, requestClose, checkItem) {
+                        itemChecks.set(child, checkItem);
+                        if (!panel) closeDetached.set(child, requestClose);
+                        quoteRefresh.set(id, refresh);
+                        closePopup();
+                    },
+                    release: () => {
+                        closeDetached.delete(child);
+                        itemChecks.delete(child);
+                        if (notes.get(id) === child) {
+                            notes.delete(id);
+                            quoteRefresh.delete(id);
+                        }
+                        if (panel && panels.get(reader) === panel) {
+                            panels.delete(reader);
+                            panel.remove();
+                        }
+                    }
                 });
                 notes.set(id, child);
+                if (panel) panel.onTabClose(reader);
             }
             // PDF annotations are painted on a canvas. Hit-test only on the browser's
             // double-click event, leaving single clicks and native selection untouched.
+            function readerAccess(frame) {
+                return {
+                    waive: Cu.waiveXrays,
+                    define: (target, name, method) => Cu.exportFunction(method, target, {defineAs: name}),
+                    make: value => Cu.waiveXrays(Cu.cloneInto(value, frame))
+                };
+            }
             function watchAnnotationClicks(doc) {
+                const drawing = new Map(), clicks = new WeakSet();
                 const controller = new doc.defaultView.AbortController();
                 const options = {capture: true, signal: controller.signal};
                 function doubleClick(frame, event) {
@@ -1338,19 +1768,62 @@ var ZoteroMarkdownAnnotations = {
                     if (!annotation) return;
                     event.preventDefault();
                     event.stopPropagation();
-                    openNoteWindow(reader, annotation, view);
+                    openNoteWindow(reader, annotation, view, false);
                 }
                 function attach(frame) {
                     if (frame.matches?.('iframe[src$="pdf/web/viewer.html"]')) {
-                        frame.contentDocument?.addEventListener('dblclick', event => doubleClick(frame, event), options);
+                        const pdf = frame.contentDocument;
+                        if (pdf && !clicks.has(pdf)) {
+                            clicks.add(pdf);
+                            pdf.addEventListener('dblclick', event => doubleClick(frame, event), options);
+                        }
+                        const internal = Zotero.Reader._readers.find(r => r._iframe?.contentDocument === doc)?._internalReader;
+                        const view = [internal?._primaryView, internal?._secondaryView].find(v => v?._iframe === Cu.waiveXrays(frame));
+                        // A PDF that is still loading gets here again with its load event.
+                        if (view?._iframeWindow && !drawing.has(view)) {
+                            const access = readerAccess(doc.defaultView);
+                            const restore = [ui.installFreeHighlight(view, () => Boolean(Zotero.Prefs.get(freeHighlightPref)), access),
+                                ui.installNoteMoves(view, access)];
+                            drawing.set(view, () => restore.forEach(undo => undo()));
+                        }
                     }
                 }
                 doc.addEventListener('load', event => attach(event.target), options);
                 doc.querySelectorAll('iframe').forEach(attach);
-                return () => controller.abort();
+                return () => {
+                    controller.abort();
+                    for (const [view, restore] of drawing) {
+                        if (!Cu.isDeadWrapper(view)) restore();
+                    }
+                };
+            }
+            const icons = {
+                markdown: 'M3 4h14a2 2 0 012 2v8a2 2 0 01-2 2H3a2 2 0 01-2-2V6a2 2 0 012-2z M4.5 13V7.5L7 10.5l2.5-3V13 M14 7v5.5 M11.8 10.6L14 13l2.2-2.4',
+                source: 'M7 5l-5 5 5 5 M13 5l5 5-5 5',
+                split: 'M3 3h14a1 1 0 011 1v12a1 1 0 01-1 1H3a1 1 0 01-1-1V4a1 1 0 011-1z M12 3v14'
+            };
+            function icon(doc, name) {
+                const ns = 'http://www.w3.org/2000/svg';
+                const svg = doc.createElementNS(ns, 'svg');
+                const path = doc.createElementNS(ns, 'path');
+                svg.setAttribute('viewBox', '0 0 20 20');
+                svg.setAttribute('aria-hidden', 'true');
+                path.setAttribute('d', icons[name]);
+                svg.appendChild(path);
+                return svg;
+            }
+            // The tags that store the switch would only repeat what its button shows.
+            function hideSwitchTags(card) {
+                const list = card?.querySelector('button.tags');
+                if (!list) return;
+                const tags = [...list.querySelectorAll('.tag')];
+                for (const tag of tags) tag.toggleAttribute('data-md-switch', ui.isSwitchTag(tag.textContent));
+                const only = tags.length > 0 && tags.every(tag => tag.hasAttribute('data-md-switch'));
+                if (only) list.dataset.mdEmpty = tr('添加标签…');
+                else delete list.dataset.mdEmpty;
             }
             function noteButton(node, bar, enabled) {
-                let button = bar.querySelector('.md-detach');
+                let button = bar.querySelector('.md-open-split');
                 if (!enabled || !noteContext(node)) {
                     button?.remove();
                     return;
@@ -1358,16 +1831,9 @@ var ZoteroMarkdownAnnotations = {
                 if (button) return;
                 button = createHTML(node.ownerDocument, 'button');
                 button.type = 'button';
-                button.className = 'md-toggle-btn md-detach';
-                const ns = 'http://www.w3.org/2000/svg';
-                const svg = node.ownerDocument.createElementNS(ns, 'svg');
-                const path = node.ownerDocument.createElementNS(ns, 'path');
-                svg.setAttribute('viewBox', '0 0 20 20');
-                svg.setAttribute('aria-hidden', 'true');
-                path.setAttribute('d', 'M3 7V3h4 M13 3h4v4 M3 13v4h4 M13 17h4v-4');
-                svg.appendChild(path);
-                button.appendChild(svg);
-                button.title = '在独立窗口编辑批注';
+                button.className = 'md-toggle-btn md-open-split';
+                button.appendChild(icon(node.ownerDocument, 'split'));
+                button.title = tr('在右侧分栏编辑批注');
                 button.setAttribute('aria-label', button.title);
                 button.addEventListener('mousedown', e => e.preventDefault());
                 button.addEventListener('click', e => {
@@ -1378,11 +1844,10 @@ var ZoteroMarkdownAnnotations = {
                     const {reader, annotation} = context;
                     const view = node.closest('.secondary-view') ? reader._internalReader._activeSecondaryView :
                         reader._internalReader._activePrimaryView;
-                    openNoteWindow(reader, annotation, view);
+                    openNoteWindow(reader, annotation, view, true);
                 });
                 bar.insertBefore(button, bar.querySelector('.md-mode'));
             }
-            const markdownTag = '#md';
             const toolbars = new WeakMap();
             // The reader owns pending edits (including annotations not yet saved to Items).
             // Merge just the tag list through the same undoable path as its own tag UI.
@@ -1392,23 +1857,39 @@ var ZoteroMarkdownAnnotations = {
                 const manager = reader?._internalReader?._annotationManager;
                 const annotation = manager?._getAnnotationByID(node.id);
                 if (!annotation || annotation.readOnly || manager._readOnly) return;
-                const tags = Array.from(annotation.tags || [], tag => ({...tag}));
-                const remaining = tags.filter(tag => tag.name !== markdownTag);
-                if (remaining.length === tags.length) remaining.push({name: markdownTag});
+                const enabling = !ui.markdownOn(annotation.tags, annotation.comment);
+                const tags = ui.markdownTags(annotation.tags, annotation.comment, enabling);
                 manager.updateAnnotations(Components.utils.cloneInto(
-                    [{id: annotation.id, tags: remaining}], reader._iframeWindow
+                    [{id: annotation.id, tags}], reader._iframeWindow
                 ));
+                // React updates the tag buttons later. Hand focus to this exact editor
+                // before returning to the event loop, even if another card shares its ID.
+                const current = manager._getAnnotationByID(annotation.id);
+                if (!node.isConnected || node.id !== annotation.id || !current ||
+                    ui.markdownOn(current.tags, current.comment) !== enabling) return;
+                // Match Zotero's own onUpdateAnnotations. Its capture handler may run
+                // before ours and can delete a freshly selected empty annotation.
+                const internal = reader._internalReader;
+                if (internal._state?.selectedAnnotationIDs?.includes(node.id) &&
+                    internal._enableAnnotationDeletionFromComment === true) {
+                    internal._enableAnnotationDeletionFromComment = false;
+                }
+                processEditor(node, popups.has(node), enabling);
             }
             function toolbarFor(node) {
                 let bar = toolbars.get(node);
-                if (bar && bar.parentNode === node.parentNode) return bar;
+                const end = node.closest('.annotation-popup, .preview')?.querySelector('header .end');
+                if (bar?.isConnected && (!end || bar.parentNode === end)) return bar;
+                bar?.remove();
+                // The header outlives the field when a popup moves to another annotation.
+                end?.querySelectorAll('.md-tools').forEach(old => old.remove());
                 const doc = node.ownerDocument;
                 bar = createHTML(doc, 'div');
                 bar.className = 'md-tools';
                 const button = createHTML(doc, 'button');
                 button.type = 'button';
                 button.className = 'md-choice';
-                button.textContent = 'MD';
+                button.appendChild(icon(doc, 'markdown'));
                 button.setAttribute('aria-label', 'Markdown');
                 button.addEventListener('mousedown', e => e.preventDefault());
                 button.addEventListener('click', e => {
@@ -1421,7 +1902,8 @@ var ZoteroMarkdownAnnotations = {
                     }
                 });
                 bar.appendChild(button);
-                node.before(bar);
+                if (end) end.insertBefore(bar, end.querySelector('.more'));
+                else node.before(bar);
                 toolbars.set(node, bar);
                 return bar;
             }
@@ -1444,7 +1926,7 @@ var ZoteroMarkdownAnnotations = {
                 delete node._mdPopupContainer;
                 if (popup) win.requestAnimationFrame(() => constrainPopup(popup));
                 view?.remove();
-                bar.querySelectorAll('.md-toggle-btn:not(.md-detach)').forEach(button => button.remove());
+                bar.querySelectorAll('.md-toggle-btn:not(.md-open-split)').forEach(button => button.remove());
                 node.classList.remove('md-in-sidebar', 'md-in-popup', 'md-source-editing', 'md-source-only');
                 delete node.dataset.mdRendered;
                 for (const prop of ['display','width','height','max-height','--md-source-limit']) node.style.removeProperty(prop);
@@ -1466,6 +1948,9 @@ var ZoteroMarkdownAnnotations = {
                         if (doc === win.document && node.matches(rowSelector)) {
                             const comment = node.querySelector('.comment');
                             if (comment) renderSidebarRow(comment, node, doc);
+                            renderRowQuote(node, doc);
+                        } else if (node.matches(quoteSelector)) {
+                            renderQuote(node);
                         } else {
                             processEditor(node, popups.has(node));
                         }
@@ -1474,33 +1959,110 @@ var ZoteroMarkdownAnnotations = {
                     }
                 }
             }
-            function setToggle(button, editing) {
-                if (button) button.innerText = editing ? 'MD预览' : '源码编辑';
+            // Enter on a selected card edits its comment. Zotero would focus the hidden field.
+            const sidebarEditors = new WeakMap();
+            function editCard(event) {
+                if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                const card = event.target;
+                if (!card.matches?.('.annotation')) return;
+                const node = card.querySelector('.comment .content[contenteditable="true"]');
+                if (node?.style.display !== 'none') return;
+                win.setTimeout(() => {
+                    if (!disposed && node.isConnected && card.contains(node.ownerDocument.activeElement)) sidebarEditors.get(node)?.();
+                }, 0);
             }
-            function processEditor(node, inPopup) {
+            // Find the formula or the text under the pointer again in the source.
+            function caretHint(view, event) {
+                const formulas = [...view.querySelectorAll('.katex, .md-typst')].filter(f => !f.parentElement.closest('.katex, .md-typst'));
+                const index = formulas.indexOf(event.target.closest('.katex, .md-typst') || event.target.querySelector('.katex, .md-typst'));
+                if (index >= 0) return {index};
+                const doc = view.ownerDocument, point = doc.caretPositionFromPoint(event.clientX, event.clientY);
+                const text = point?.offsetNode;
+                if (text?.nodeType !== 3 || !view.contains(text) || !text.data.trim()) return {};
+                const walker = doc.createTreeWalker(view, 4);
+                let nth = 0;
+                while (walker.nextNode() && walker.currentNode !== text) {
+                    if (!walker.currentNode.parentElement.closest('.katex, .md-typst')) nth += walker.currentNode.data.split(text.data).length - 1;
+                }
+                return {text: text.data, offset: point.offset, nth};
+            }
+            function setToggle(button, editing) {
+                if (button) button.innerText = tr(editing ? '预览' : '编辑');
+            }
+            function processEditor(node, inPopup, toggled) {
                 let doc = node.ownerDocument || win.document;
                 let viewWin = doc.defaultView || win;
                 const bar = toolbarFor(node);
                 const card = node.closest('.annotation-popup, .preview');
-                const enabled = !!card && Array.from(card.querySelectorAll('button.tags .tag'))
-                    .some(tag => tag.textContent === markdownTag);
+                hideSwitchTags(card);
+                const enabled = toggled ?? (!!card && ui.markdownOn(
+                    Array.from(card.querySelectorAll('button.tags .tag'), tag => ({name: tag.textContent}))));
                 const choice = bar.firstElementChild;
                 choice.setAttribute('aria-pressed', String(enabled));
                 choice.disabled = !card || !node.id || node.getAttribute('contenteditable') === 'false' || card.classList.contains('read-only');
-                choice.title = choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown';
+                choice.title = tr(choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown');
                 if (inPopup) noteButton(node, bar, !choice.disabled);
-                if (!enabled) return restoreText(node, bar);
+                if (!enabled) {
+                    restoreText(node, bar);
+                    if (toggled === false) {
+                        // Without focus, Backspace would reach the reader and delete the annotation.
+                        node.focus({ preventScroll: true });
+                        const selection = viewWin.getSelection();
+                        selection.selectAllChildren(node);
+                        selection.collapseToEnd();
+                    }
+                    return;
+                }
+
+                // Open editable popups directly in Live Preview. Do not steal PDF focus
+                // on mount or start a second writer for an open split editor.
+                if (inPopup && !choice.disabled && !splitEditorFor(node)) {
+                    const active = live.get(node);
+                    if (active?.id === node.id && active.keepEditor()) return;
+                    // Zotero focuses an empty comment as well, so that typing starts right away.
+                    const focus = toggled || doc.activeElement === node || !getNodeRawText(node).trim();
+                    restoreText(node, bar);
+                    node.dataset.mdRendered = 'true';
+                    // Its parent is the page area, which limits the height.
+                    const popup = node.closest('.annotation-popup') || card;
+                    node._mdPopupContainer = popup;
+                    // Capture Zotero's native anchor before applying the wider editor style.
+                    constrainPopup(popup);
+                    node.classList.add('md-in-popup', 'md-source-editing');
+                    documents.get(doc)?.resize.observe(popup.parentElement);
+                    startLive(node);
+                    const state = live.get(node);
+                    if (!state) return;
+                    const mode = createHTML(doc, 'button');
+                    mode.className = 'md-toggle-btn md-mode';
+                    mode.type = 'button';
+                    mode.innerText = tr('源码');
+                    mode.setAttribute('aria-pressed', 'false');
+                    mode.addEventListener('mousedown', e => e.preventDefault());
+                    mode.addEventListener('click', e => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        const source = node.classList.toggle('md-source-only');
+                        mode.setAttribute('aria-pressed', String(source));
+                        state.editor.setSource(source);
+                        fitSource(node);
+                    });
+                    bar.appendChild(mode);
+                    if (focus) state.editor.focus({});
+                    return;
+                }
 
                 if (node.dataset.mdRendered === 'true') {
                     let renderedDiv = node.parentNode ? node.parentNode.querySelector(':scope > .my-markdown-rendered-view') : null;
-                    let toggleBtn = bar.querySelector('.md-toggle-btn:not(.md-mode):not(.md-detach)');
+                    let toggleBtn = bar.querySelector('.md-toggle-btn:not(.md-mode):not(.md-open-split)');
 
                     if (renderedDiv) {
                         let currentAnnoId = node.id || '';
                         let idChanged = Boolean(currentAnnoId && renderedDiv.dataset.annotationId && renderedDiv.dataset.annotationId !== currentAnnoId);
                         const active = live.get(node);
-                        if (active && !idChanged && active.id === node.id &&
-                            (active.dirty || active.editor.text().trim() === getNodeRawText(node).trim())) return;
+                        // Zotero collapses a card when another annotation is selected.
+                        if (active?.close && !idChanged && !node.closest('.expandable-editor.expanded')) return active.close();
+                        if (active && !idChanged && active.id === node.id && active.keepEditor()) return;
                         let rawHTML = node.innerHTML || '';
 
                         // Fast O(1) bail-out: if annotation ID and innerHTML haven't changed, skip all DOM parsing!
@@ -1557,7 +2119,7 @@ var ZoteroMarkdownAnnotations = {
                                 }
                             }
 
-                            if (!inPopup && (!currentText || currentText.trim() === '')) {
+                            if (!currentText || currentText.trim() === '') {
                                 revisions.delete(node);
                                 renderedDiv.style.display = 'none';
                                 node.style.display = '';
@@ -1652,7 +2214,8 @@ var ZoteroMarkdownAnnotations = {
                             elem.addEventListener('mousedown', (e) => {
                                 if (elem.classList.contains('md-source-editing')) return;
                                 let rect = elem.getBoundingClientRect();
-                                if (e.clientX > rect.right - 25 && e.clientY > rect.bottom - 25) {
+                                elem._mdResizePress = e.clientX >= rect.right - 16 && e.clientY >= rect.bottom - 16;
+                                if (elem._mdResizePress) {
                                     let currentW = elem.offsetWidth;
                                     let currentH = elem.offsetHeight;
                                     p?.classList.remove('md-auto-popup');
@@ -1722,24 +2285,8 @@ var ZoteroMarkdownAnnotations = {
                             bar.appendChild(toggleBtn);
                         }
 
-                        let mode;
-                        if (inPopup && node._mdPopupContainer?.matches('.annotation-popup')) {
-                            mode = createHTML(doc, 'button');
-                            mode.className = 'md-toggle-btn md-mode';
-                            mode.type = 'button';
-                            mode.addEventListener('mousedown', e => e.preventDefault());
-                            mode.addEventListener('click', e => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                                const source = node.classList.toggle('md-source-only');
-                                mode.innerText = source ? '即时渲染' : '仅源码';
-                                live.get(node)?.editor.setSource(source);
-                                fitSource(node);
-                            });
-                            bar.appendChild(mode);
-                        }
                         let initialText = getNodeRawText(node);
-                        if (inPopup || (initialText && initialText.trim() !== '')) {
+                        if (initialText && initialText.trim() !== '') {
                             updateRenderedView(initialText);
                             renderedDiv.dataset.lastRawText = initialText;
                             node.style.display = 'none';
@@ -1751,88 +2298,74 @@ var ZoteroMarkdownAnnotations = {
                             setToggle(toggleBtn, true);
                         }
 
-                        if (mode) {
-                            function edit(hint) {
-                                if (node.getAttribute('contenteditable') === 'false') return;
-                                if (!live.has(node)) {
-                                    mode.innerText = '仅源码';
-                                    renderedDiv.style.display = 'none';
-                                    node.style.display = '';
-                                    node._mdPopupContainer.classList.remove('md-auto-popup');
-                                    node.classList.add('md-source-editing');
-                                    documents.get(doc)?.resize.observe(node._mdPopupContainer.parentElement);
-                                    startLive(node);
-                                }
-                                const state = live.get(node);
-                                mode.hidden = !state;
-                                if (!state) return;
-                                fitSource(node);
-                                state.editor.focus(hint);
-                            }
-                            renderedDiv.addEventListener('click', e => {
-                                if (e.target.closest('a') || !viewWin.getSelection().isCollapsed) return;
-                                e.stopPropagation();
-                                const formula = e.target.closest('.katex, .md-typst, .katex-error');
-                                const hint = {};
-                                if (formula) {
-                                    hint.index = [...innerDiv.querySelectorAll('.katex, .md-typst, .katex-error')].indexOf(formula);
-                                } else {
-                                    const point = doc.caretPositionFromPoint(e.clientX, e.clientY);
-                                    const text = point?.offsetNode;
-                                    if (text?.nodeType === 3 && innerDiv.contains(text)) {
-                                        hint.text = text.data;
-                                        hint.offset = point.offset;
-                                    }
-                                }
-                                edit(hint);
-                            });
+                        if (inPopup) {
+                            renderedDiv.addEventListener('click', () => focusSplitEditor(node));
                             return;
                         }
-                        if (!toggleBtn) return;
-                        innerDiv.addEventListener('dblclick', (e) => {
-                            e.stopPropagation();
-                            if (renderedDiv.style.display !== 'none' && !toggleBtn.hidden) {
-                                toggleBtn.click();
+                        let starting = false;
+                        // The same editor as in the popup. Leaving it brings the preview back.
+                        function editSidebar(event) {
+                            if (node.getAttribute('contenteditable') !== 'true' || starting ||
+                                !node.closest('.expandable-editor.expanded') || choice.disabled) return;
+                            // Do not open a second writer over a draft in the same PDF's split pane.
+                            if (focusSplitEditor(node)) return;
+                            const hint = event ? caretHint(renderedDiv, event) : {};
+                            if (!live.has(node)) {
+                                if (renderedDiv.style.height) node.style.height = renderedDiv.style.height;
+                                renderedDiv.style.display = 'none';
+                                node.classList.add('md-source-editing');
+                                starting = true;
+                                startLive(node);
+                                starting = false;
+                                setToggle(toggleBtn, true);
                             }
+                            const state = live.get(node);
+                            // Without the editor, Zotero's own field stays usable.
+                            if (!state) return node.classList.remove('md-source-editing');
+                            state.close = previewSidebar;
+                            state.editor.focus(hint);
+                            state.host.addEventListener('focusout', () => win.setTimeout(() => {
+                                // Another application or pane may take the focus for a moment.
+                                if (disposed || live.get(node) !== state || !doc.hasFocus() ||
+                                    state.host.contains(doc.activeElement)) return;
+                                previewSidebar();
+                            }, 0));
+                        }
+                        function previewSidebar() {
+                            const state = live.get(node);
+                            state?.flush();
+                            // Show what is stored now. A sync may have changed it, and Zotero updates
+                            // its field later. After a refused save, stopLive() hands out the draft.
+                            const text = state?.comment() ?? getNodeRawText(node);
+                            const {height} = (state?.host || node).style;
+                            stopLive(node);
+                            node.classList.remove('md-source-editing');
+                            node.style.height = renderedDiv.style.height = height;
+                            revisions.delete(node);
+                            renderedDiv.dataset.lastNodeHTML = node.innerHTML;
+                            renderedDiv.dataset.lastRawText = text;
+                            updateRenderedView(text, true);
+                            setToggle(toggleBtn, !text.trim());
+                        }
+                        // An empty comment shows Zotero's field with its placeholder.
+                        node.addEventListener('focus', () => win.setTimeout(() => {
+                            if (!disposed && renderedDiv.isConnected && doc.activeElement === node &&
+                                !getNodeRawText(node).trim()) editSidebar();
+                        }, 0));
+                        sidebarEditors.set(node, () => { if (renderedDiv.isConnected) editSidebar(); });
+                        if (toggled) editSidebar();
+                        renderedDiv.addEventListener('click', event => {
+                            // Let Zotero select collapsed cards and handle multi-select gestures.
+                            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey ||
+                                event.altKey || event.target.closest('a') || !viewWin.getSelection().isCollapsed) return;
+                            editSidebar(event);
                         });
 
                         toggleBtn.addEventListener('click', (e) => {
                             e.stopPropagation();
                             e.preventDefault();
-                            let isPreview = (renderedDiv.style.display !== 'none');
-
-                            if (isPreview) {
-                                let w = renderedDiv.style.width;
-                                let h = renderedDiv.style.height;
-                                renderedDiv.style.display = 'none';
-                                node.style.display = '';
-                                if (node.getAttribute('contenteditable') === 'false') {
-                                    setToggle(toggleBtn, true);
-                                    return;
-                                }
-                                if (w) node.style.width = w;
-                                if (h) node.style.height = h;
-                                setToggle(toggleBtn, true);
-                                node.focus({ preventScroll: true });
-                            } else {
-                                let w = node.style.width;
-                                let h = node.style.height;
-                                let currentText = getNodeRawText(node);
-                                renderedDiv.dataset.lastNodeHTML = node.innerHTML;
-                                if (!currentText.trim()) {
-                                    revisions.delete(node);
-                                    renderedDiv.firstElementChild.textContent = '';
-                                    renderedDiv.dataset.lastRawText = currentText;
-                                } else if (renderedDiv.dataset.lastRawText !== currentText) {
-                                    updateRenderedView(currentText, true);
-                                    renderedDiv.dataset.lastRawText = currentText;
-                                }
-                                node.style.display = 'none';
-                                renderedDiv.style.display = 'block';
-                                if (w) renderedDiv.style.width = w;
-                                if (h) renderedDiv.style.height = h;
-                                setToggle(toggleBtn, false);
-                            }
+                            if (renderedDiv.style.display !== 'none') editSidebar();
+                            else previewSidebar();
                         });
                     } catch(err) {}
                 } else {
@@ -1844,21 +2377,30 @@ var ZoteroMarkdownAnnotations = {
                 }
             }
             win.addEventListener('DOMContentLoaded', onLoad, true);
+            win.addEventListener('pagehide', onMove, true);
+            win.addEventListener('pageshow', onMove, true);
             watch(win.document);
+            Services.prefs.addObserver(completionPref, updateCompletion);
             this.windows.set(win, { dispose() {
+                Services.prefs.removeObserver(completionPref, updateCompletion);
                 disposed = true;
                 for (const detach of titleViews.values()) detach();
                 titleViews.clear();
+                detachTitles?.();
+                for (const panel of panels.values()) panel.dispose();
                 for (const child of notes.values()) if (!Cu.isDeadWrapper(child)) child.close();
                 notes.clear();
-                Services.prefs.removeObserver(snippetKey, onRulesChanged);
+                quoteRefresh.clear();
                 Zotero.Notifier.unregisterObserver(listener);
                 markdown.dispose();
                 typst.dispose();
                 urgent.clear();
                 win.removeEventListener('DOMContentLoaded', onLoad, true);
+                win.removeEventListener('pagehide', onMove, true);
+                win.removeEventListener('pageshow', onMove, true);
                 for (const { unload } of documents.values()) unload();
                 if (frameId !== null) win.cancelAnimationFrame(frameId);
+                if (fastTimer !== null) win.clearTimeout(fastTimer);
                 pending.clear();
             } });
         } catch (e) {
@@ -1867,16 +2409,164 @@ var ZoteroMarkdownAnnotations = {
     }
 };
 
+const freeHighlightPref = 'mdAnnotations.freeHighlight';
+function addFreeHighlightItem({reader, append}) {
+    const tool = reader._internalReader?._state.tool.type;
+    if (reader.type !== 'pdf' || !['highlight', 'underline'].includes(tool)) return;
+    const enabled = Boolean(Zotero.Prefs.get(freeHighlightPref));
+    append({
+        label: ZoteroMarkdownAnnotations.tr(tool === 'highlight' ? '区域高亮，不选文字' : '自由下划线，不选文字'),
+        checked: enabled,
+        onCommand: () => Zotero.Prefs.set(freeHighlightPref, !enabled)
+    });
+}
+
+// Pictures for notes. White paper keeps them readable everywhere, and extra pixels sharp.
+function typstPainter() {
+    let slot, owner, queue = Promise.resolve();
+    async function paint(code) {
+        const win = Zotero.getMainWindow();
+        if (!win) throw new Error('No window');
+        if (owner !== win) {
+            slot?.close();
+            slot = workerSlot(win, 'typst/worker.js');
+            owner = win;
+        }
+        const url = await compileTypst(slot, code, win, () => owner === win);
+        if (!url) throw new Error('Cancelled');
+        const img = await loadImage(win, url);
+        const width = Math.ceil(img.naturalWidth), height = Math.ceil(img.naturalHeight);
+        if (!width || !height) throw new Error('Empty output');
+        const scale = Math.min(4, 8000 / width, 8000 / height);
+        const { canvas } = drawImage(win, img, Math.round(width * scale), Math.round(height * scale), 'white');
+        return { url: canvas.toDataURL('image/png'), width, height };
+    }
+    return {
+        // The worker takes one request at a time.
+        draw(code) {
+            const result = queue.then(() => paint(code));
+            queue = result.catch(() => {});
+            return result;
+        },
+        close(win = owner) {
+            if (!owner || owner !== win) return;
+            owner = null;
+            slot.close();
+        }
+    };
+}
+
+let releaseNotes, notePainter;
+// The stored pictures stay black on white for export and other devices. Only their
+// display in dark notes is inverted, keeping hues, with the paper blending in.
+const notePictureStyle = {
+    uri: 'data:text/css,' + encodeURIComponent(`
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-color-scheme="light"]) .ProseMirror img[alt^="typst:"] {
+                filter: invert(1) hue-rotate(180deg) !important;
+                mix-blend-mode: screen !important;
+            }
+        }
+        :root[data-color-scheme="dark"] .ProseMirror img[alt^="typst:"] {
+            filter: invert(1) hue-rotate(180deg) !important;
+            mix-blend-mode: screen !important;
+        }
+        @media print {
+            .ProseMirror img[alt^="typst:"] { filter: none !important; mix-blend-mode: normal !important; }
+        }`),
+    set(enabled) {
+        const service = Cc['@mozilla.org/content/style-sheet-service;1'].getService(Ci.nsIStyleSheetService);
+        const uri = Services.io.newURI(this.uri), type = service.USER_SHEET;
+        if (service.sheetRegistered(uri, type) === enabled) return;
+        if (enabled) service.loadAndRegisterSheet(uri, type);
+        else service.unregisterSheet(uri, type);
+    }
+};
+// Titles come from outside, so KaTeX runs without privileges here as well.
+let titleMath;
+function connectTitles(rootURI) {
+    const scope = {};
+    Services.scriptloader.loadSubScript(rootURI + 'lib/title-math.js', scope);
+    const onError = e => logToFile('Title: ' + e.message);
+    const prepared = new WeakMap();
+    let sandbox;
+    const load = () => {
+        const box = new Cu.Sandbox(Services.scriptSecurityManager.createNullPrincipal({}), {wantXrays: false});
+        box.self = box.window = box;
+        Services.scriptloader.loadSubScript(rootURI + 'lib/katex.min.js', box);
+        Cu.evalInSandbox(`function draw(tex) {
+            try { return katex.renderToString(tex, {throwOnError: true, strict: false, output: 'html', errorColor: 'inherit'}); } catch (e) { return ''; }
+        }`, box);
+        return box;
+    };
+    const {release} = scope.installTitleMath(Zotero.Utilities.Internal, {
+        toHTML: tex => String((sandbox ||= load()).draw(tex)),
+        parseHTML: html => new DOMParser().parseFromString(html, 'text/html'),
+        ready(doc) {
+            // Other windows, such as the citation dialog, have no styles for formulas.
+            const prepare = prepared.get(doc);
+            prepare?.();
+            return Boolean(prepare);
+        },
+        onError
+    });
+    const refreshTabs = win => {
+        try {
+            scope.refreshTabTitles(win, Zotero.Utilities.Internal);
+        } catch (e) {
+            onError(e);
+        }
+    };
+    titleMath = {release, refreshTabs, attach(win, prepare) {
+        prepared.set(win.document, prepare);
+        const detach = scope.installHeaderMath(win, Zotero.Utilities.Internal, onError);
+        return () => {
+            prepared.delete(win.document);
+            detach();
+            refreshTabs(win);
+        };
+    }};
+}
+
+function connectNotes(rootURI) {
+    const scope = {};
+    for (const file of ['annotation-ui.js', 'note-math.js']) Services.scriptloader.loadSubScript(rootURI + 'lib/' + file, scope);
+    notePainter = typstPainter();
+    let converter;
+    const load = () => {
+        const sandbox = new Cu.Sandbox(Services.scriptSecurityManager.createNullPrincipal({}), {wantXrays: false});
+        const run = file => Services.scriptloader.loadSubScript(rootURI + 'lib/' + file, sandbox);
+        sandbox.self = sandbox.window = sandbox;
+        sandbox.importScripts = Cu.exportFunction((...files) => files.forEach(run), sandbox);
+        ['markdown-worker.js', 'tex2typst.min.js', 'note-html.js'].forEach(run);
+        return sandbox;
+    };
+    releaseNotes = scope.installNoteMath(Zotero.EditorInstanceUtilities, Zotero.EditorInstance.prototype, {
+        convert: (text, images = {}) => String((converter ||= load()).noteHTML(text, JSON.stringify(images))),
+        typstIn: text => JSON.parse((converter ||= load()).noteTypst(text)),
+        draw: notePainter.draw,
+        markdownOn: scope.markdownOn,
+        quoteMarkdown: scope.quoteMarkdown,
+        parseHTML: html => new DOMParser().parseFromString(html, 'text/html'),
+        onError: e => logToFile('Note conversion: ' + e.message)
+    });
+}
+
 function install(data, reason) {}
 function uninstall(data, reason) {}
 function startup(data, reason) {
     ZoteroMarkdownAnnotations.rootURI = data.rootURI;
+    ZoteroMarkdownAnnotations.version = data.version;
     mountTypst(data.rootURI);
     Zotero.PreferencePanes.register({
-        pluginID: ZoteroMarkdownAnnotations.id, id: 'md-annotation-snippets',
-        label: 'Markdown 批注', src: 'lib/snippets/preferences.xhtml',
-        scripts: ['lib/latex-suite.js', 'lib/snippets/preferences.js']
-    }).catch(e => logToFile('Preferences: ' + e.message));
+        pluginID: data.id, id: 'mathdown-completion', label: 'Mathdown',
+        src: 'lib/snippets/preferences.xhtml',
+        scripts: ['lib/strings.js', 'lib/latex-suite.js', 'lib/snippets/preferences.js']
+    }).catch(error => logToFile('Mathdown preferences: ' + error));
+    Zotero.Reader.registerEventListener('createColorContextMenu', addFreeHighlightItem, data.id);
+    connectNotes(data.rootURI);
+    connectTitles(data.rootURI);
+    notePictureStyle.set(true);
     for (const window of Zotero.getMainWindows?.() || [Zotero.getMainWindow()]) {
         onMainWindowLoad({ window });
     }
@@ -1885,12 +2575,57 @@ function onMainWindowLoad({ window }) {
     ZoteroMarkdownAnnotations.injectIntoMainWindow(window);
 }
 function shutdown(data, reason) {
+    titleMath?.release();
     for (const window of ZoteroMarkdownAnnotations.windows.keys()) {
         onMainWindowUnload({ window });
     }
+    Zotero.Reader.unregisterEventListener('createColorContextMenu', addFreeHighlightItem);
+    releaseNotes?.();
+    notePainter?.close();
+    notePictureStyle.set(false);
     mountTypst(null);
 }
+function cleanDocument(doc) {
+    if (!doc) return;
+    doc.querySelectorAll('#md-annotations-style, #katex-css').forEach(e => e.remove());
+    doc.querySelectorAll('.my-markdown-rendered-view').forEach(e => {
+        if (e._mdResizeObserver) {
+            try { e._mdResizeObserver.disconnect(); } catch(err) {}
+            delete e._mdResizeObserver;
+        }
+        if (e._mdMutationObserver) {
+            try { e._mdMutationObserver.disconnect(); } catch(err) {}
+            delete e._mdMutationObserver;
+        }
+        e._mdFitObserver?.disconnect();
+        e._mdAnchorObserver?.disconnect();
+        e._mdPopupContainer?.classList.remove('md-auto-popup');
+        e.remove();
+    });
+    doc.querySelectorAll('.md-quote-source').forEach(e => e.replaceWith(...e.childNodes));
+    doc.querySelectorAll('.md-tools').forEach(e => e.remove());
+    for (const name of ['data-md-switch', 'data-md-empty']) {
+        doc.querySelectorAll('[' + name + ']').forEach(e => e.removeAttribute(name));
+    }
+    doc.querySelectorAll('[data-md-rendered="true"]').forEach(e => {
+        if (e._mdResizeObserver) {
+            try { e._mdResizeObserver.disconnect(); } catch(err) {}
+            delete e._mdResizeObserver;
+        }
+        if (e._mdMutationObserver) {
+            try { e._mdMutationObserver.disconnect(); } catch(err) {}
+            delete e._mdMutationObserver;
+        }
+        e.classList.remove('md-in-sidebar', 'md-in-popup', 'md-source-editing', 'md-source-only');
+        e.style.removeProperty('--md-source-limit');
+        delete e.dataset.mdRendered;
+        e.style.display = '';
+    });
+    delete doc.katexFontsLoaded;
+    delete doc._mdStyleInjected;
+}
 function onMainWindowUnload({ window: win }) {
+    notePainter?.close(win);
     const state = ZoteroMarkdownAnnotations.windows.get(win);
     if (!state) return;
     ZoteroMarkdownAnnotations.windows.delete(win);
@@ -1901,40 +2636,6 @@ function onMainWindowUnload({ window: win }) {
         let frames = win.document.querySelectorAll('iframe, browser');
         frames.forEach(f => { if(f.contentDocument) docs.push(f.contentDocument); });
         
-        docs.forEach(doc => {
-            if (!doc) return;
-            doc.querySelectorAll('#md-annotations-style, #katex-css').forEach(e => e.remove());
-            doc.querySelectorAll('.my-markdown-rendered-view').forEach(e => {
-                if (e._mdResizeObserver) {
-                    try { e._mdResizeObserver.disconnect(); } catch(err) {}
-                    delete e._mdResizeObserver;
-                }
-                if (e._mdMutationObserver) {
-                    try { e._mdMutationObserver.disconnect(); } catch(err) {}
-                    delete e._mdMutationObserver;
-                }
-                e._mdFitObserver?.disconnect();
-                e._mdAnchorObserver?.disconnect();
-                e._mdPopupContainer?.classList.remove('md-auto-popup');
-                e.remove();
-            });
-            doc.querySelectorAll('.md-tools').forEach(e => e.remove());
-            doc.querySelectorAll('[data-md-rendered="true"]').forEach(e => {
-                if (e._mdResizeObserver) {
-                    try { e._mdResizeObserver.disconnect(); } catch(err) {}
-                    delete e._mdResizeObserver;
-                }
-                if (e._mdMutationObserver) {
-                    try { e._mdMutationObserver.disconnect(); } catch(err) {}
-                    delete e._mdMutationObserver;
-                }
-                e.classList.remove('md-in-sidebar', 'md-in-popup', 'md-source-editing', 'md-source-only');
-                e.style.removeProperty('--md-source-limit');
-                delete e.dataset.mdRendered;
-                e.style.display = '';
-            });
-            delete doc.katexFontsLoaded;
-            delete doc._mdStyleInjected;
-        });
+        docs.forEach(cleanDocument);
     } catch (e) {}
 }

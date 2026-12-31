@@ -1,77 +1,144 @@
 import {Compartment} from '@codemirror/state';
-import {EditorView, keymap, runScopeHandlers} from '@codemirror/view';
+import {EditorView, GutterMarker, highlightActiveLineGutter, keymap, lineNumbers, lineNumberWidgetMarker, runScopeHandlers} from '@codemirror/view';
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
-import {preview, sourceMode} from './preview.js';
-import {snippetExtensions, snippetKey} from './snippets.js';
+import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
+import {continueList, writing} from './commands.js';
+import {completion} from './snippets.js';
+import {labels} from './labels.js';
+
+// A rendered display equation occupies one block for several source lines.
+class BlockNumber extends GutterMarker {
+    constructor(number) { super(); this.number = number; }
+    eq(other) { return this.number === other.number; }
+    toDOM(view) { return view.dom.ownerDocument.createTextNode(String(this.number)); }
+}
+
+const numbering = [
+    lineNumbers(), highlightActiveLineGutter(),
+    lineNumberWidgetMarker.of((view, widget, block) =>
+        widget?.block ? new BlockNumber(view.state.doc.lineAt(block.from).number) : null)
+];
+
+// CM normally skips block widgets during vertical cursor motion. Reveal the
+// adjacent formula at its boundary, without overriding wrapped-line movement.
+function enterBlock(view, field, down) {
+    const {state} = view, {main, ranges} = state.selection;
+    const decorations = state.field(field, false)?.ranges;
+    if (!decorations?.size || view.composing || !main.empty || ranges.length !== 1) return false;
+    const line = state.doc.lineAt(main.head);
+    const target = down ? line.to + 1 : line.from - 1;
+    if (target < 0 || target > state.doc.length) return false;
+    let found = false;
+    decorations.between(target, target, (from, to, deco) => {
+        if (deco.spec.widget?.block && target === (down ? from : to)) found = true;
+    });
+    if (!found) return false;
+    const next = view.moveVertically(main, down);
+    if (next.head !== main.head && next.head >= line.from && next.head <= line.to) return false;
+    view.dispatch({selection: {anchor: target}, effects: refresh.of(null),
+        userEvent: 'select', scrollIntoView: true});
+    return true;
+}
 
 // In Zotero's XHTML windows Gecko can leave the native caret before the
 // inserted line break. The next native input then lands on the previous line.
-function syncCaret(view) {
+function newline(view, field) {
+    if (view.composing || !(field && continueList(view, field)) && !insertNewlineAndIndent(view)) return false;
     const selection = view.state.selection.main;
     if (selection.empty && view.root.activeElement === view.contentDOM) {
         const {node, offset} = view.domAtPos(selection.head);
         view.dom.ownerDocument.getSelection()?.collapse(node, offset);
     }
-}
-
-function newline(view) {
-    if (view.composing || !insertNewlineAndIndent(view)) return false;
-    syncCaret(view);
     return true;
 }
 
-export function mount(parent, source, onChange, render, plain = false) {
+export function mount(parent, source, onChange, render, plain = false, probe, showNumbers = false, suite = null) {
+    const enter = list => view => {
+        const finish = probe?.begin?.();
+        const handled = newline(view, list && !plain && field);
+        if (handled) finish?.('lineBreak');
+        return handled;
+    };
     const field = preview(render);
     const language = new Compartment();
+    const gutter = new Compartment();
+    const shortcuts = new Compartment();
     const extensions = enabled => [
-        ...(enabled ? [snippetExtensions, field] : []),
-        EditorView.contentAttributes.of({'aria-label': enabled ? 'Markdown 批注' : '批注', spellcheck: 'false'})
+        ...(enabled ? [field, schedulePreview(field, probe), writing(field), shortcuts.of(completion(suite))] : []),
+        EditorView.contentAttributes.of({'aria-label': enabled ? labels.markdown : labels.plain, spellcheck: 'false'})
     ];
     const view = new EditorView({
         parent, doc: source,
         extensions: [
-            history(), keymap.of([{key: "Enter", run: newline, shift: newline}, ...historyKeymap, ...defaultKeymap]),
-            EditorView.lineWrapping, language.of(extensions(!plain)),
+            history(), keymap.of([
+                {key: "Enter", run: enter(true), shift: enter(false)},
+                {key: "ArrowDown", run: view => enterBlock(view, field, true)},
+                {key: "ArrowUp", run: view => enterBlock(view, field, false)},
+                ...historyKeymap, ...defaultKeymap
+            ]),
+            gutter.of(showNumbers ? numbering : []), EditorView.lineWrapping, language.of(extensions(!plain)),
             EditorView.updateListener.of(update => {
                 if (update.docChanged) onChange();
+                if (update.selectionSet && !update.docChanged &&
+                    !update.startState.selection.eq(update.state.selection)) probe?.cursor?.();
+                if (update.geometryChanged) probe?.begin?.()?.('geometry');
             })
         ]
     });
+    let snapshot, text;
     return {
+        setCompletion(next) {
+            suite = next;
+            if (!plain) view.dispatch({effects: shortcuts.reconfigure(completion(suite))});
+        },
+        setLineNumbers(enabled) {
+            view.dispatch({effects: gutter.reconfigure(enabled ? numbering : [])});
+        },
         setMarkdown(enabled) {
             view.dispatch({effects: language.reconfigure(extensions(enabled)), scrollIntoView: true});
             plain = !enabled;
         },
         setSource(enabled) {
+            // Consume pending DOM input before replacing formula decorations.
+            if (!view.composing) view.observer.forceFlush();
             view.dispatch({effects: sourceMode.of(enabled), scrollIntoView: true});
             view.focus();
-        },
-        handle(event, suite) {
-            if (plain || !snippetKey(view, event, suite)) return false;
-            if (event.key === 'Tab' || event.key === 'm') syncCaret(view);
-            return true;
         },
         deleteKey(event) {
             if (!view.composing) runScopeHandlers(view, event, 'editor');
         },
+        tabKey(event) { return !view.compositionStarted && runScopeHandlers(view, event, 'editor'); },
         focus(hint) {
             if (!plain && hint) {
                 let position = source.length;
                 if (hint.index >= 0) {
                     let index = 0;
                     view.state.field(field).ranges.between(0, source.length, (from, to, deco) => {
-                        if (deco.spec.widget && index++ === hint.index) position = from + deco.spec.widget.offset;
+                        if (deco.spec.widget?.source && index++ === hint.index) position = from + deco.spec.widget.offset;
                     });
                 } else if (hint.text) {
-                    const start = source.indexOf(hint.text);
+                    let start = source.indexOf(hint.text);
+                    for (let i = hint.nth || 0; i > 0 && start >= 0; i--) {
+                        const next = source.indexOf(hint.text, start + hint.text.length);
+                        if (next < 0) break;
+                        start = next;
+                    }
                     if (start >= 0) position = start + hint.offset;
                 }
                 view.dispatch({selection: {anchor: position}, scrollIntoView: true});
             }
             view.focus();
-            view.requestMeasure();
         },
-        text: () => view.state.doc.toString(),
+        // The tab can be removed before the DOM observer receives the final edit.
+        flushInput() { view.observer.forceFlush(); },
+        text() {
+            // Save verification may poll the same immutable document several times.
+            if (snapshot !== view.state.doc) {
+                snapshot = view.state.doc;
+                text = snapshot.toString();
+            }
+            return text;
+        },
         destroy() { view.destroy(); }
     };
 }

@@ -1,7 +1,27 @@
 import {build} from 'esbuild';
 import {readFileSync, writeFileSync} from 'node:fs';
 
+// Zotero's XHTML windows expose lower-case nodeName values. Without this
+// normalization CM's selection scan crosses div/br boundaries and treats
+// different empty lines as the same caret position. Only transform the bundle.
+const xhtmlView = {
+    name: 'codemirror-xhtml',
+    setup(builder) {
+        builder.onLoad({filter: /[\\/]@codemirror[\\/]view[\\/]dist[\\/]index\.js$/}, ({path}) => {
+            const source = readFileSync(path, 'utf8');
+            const contents = source.replace(/\.nodeName\b(?= [!=]= "(?:DIV|BR|IMG)")/g, '.nodeName.toUpperCase()')
+                .replace('.test(node.nodeName)', '.test(node.nodeName.toUpperCase())');
+            const scan = contents.slice(contents.indexOf('function scanFor('), contents.indexOf('function maxOffset('));
+            if (!['DIV', 'BR'].every(tag => scan.includes('node.nodeName.toUpperCase() == "' + tag + '"'))) {
+                throw new Error('Review CodeMirror XHTML selection handling after the dependency update');
+            }
+            return {contents, loader: 'js'};
+        });
+    }
+};
+
 const result = await build({
+    plugins: [xhtmlView],
     entryPoints: ['editor/main.js'], outfile: 'lib/editor.js',
     bundle: true, minify: true, globalName: 'AnnotationEditor', format: 'iife',
     target: 'firefox128', metafile: true,

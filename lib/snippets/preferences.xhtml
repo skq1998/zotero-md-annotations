@@ -1,18 +1,39 @@
-<div xmlns="http://www.w3.org/1999/xhtml" id="md-snippets" style="line-height:1.55; max-width:720px">
+<div xmlns="http://www.w3.org/1999/xhtml" id="md-snippets" style="line-height:1.55; max-width:680px;">
   <h2>公式补全</h2>
-  <label><input id="md-enabled" type="checkbox"/> 在 Markdown 编辑器中自动展开公式快捷词</label>
-  <p>每行一个触发词，空格后写替换内容。输入最后一个字符时展开。$0 是光标起点，按 Tab 依次跳到 $1、$2。命令末尾的空格会保留。</p>
-  <p>用 <code>re:([a-z])check \check{[[0]]}</code> 定义正则规则。输入 xcheck 得到 \check{x}。[[0]] 引用第一个捕获组，$0 仍是光标位置。</p>
-  <h3>LaTeX</h3>
-  <p>在 Markdown 正文输入 mk 插入行内公式，dm 插入独立公式。Tab 依次切换占位符、跳出括号和公式。在公式中输入 par 后按 Tab 插入偏导数，parn 可联动修改阶数。</p>
-  <p>用 <code>${0:n}</code> 指定默认值 n，重复使用 <code>$0</code> 同步填入相同内容。</p>
-  <p>自动下标 x12、分式 (a+b)/ 和后缀 xhat 内置于编辑器。选中公式的一部分后按 / 可将其作为分子。</p>
-  <p>在 $…$ 或 $$…$$ 内使用。例如 <code>ff \frac{$0}{$1}$2</code></p>
-  <textarea id="md-latex" rows="9" spellcheck="false" aria-label="LaTeX 规则" style="display:block;width:100%;box-sizing:border-box;font:13px monospace;margin:8px 0"></textarea>
-  <button id="md-reset-latex">填入默认 LaTeX 规则</button>
-  <h3>Typst</h3>
-  <p>用于行内 typst: 公式和 Typst 代码块的数学区。例如 <code>ff frac($0, $1)$2</code></p>
-  <textarea id="md-typst" rows="6" spellcheck="false" aria-label="Typst 规则" style="display:block;width:100%;box-sizing:border-box;font:13px monospace;margin:8px 0"></textarea>
-  <button id="md-reset-typst">填入默认 Typst 规则</button>
-  <p><button id="md-apply">保存规则</button> <span id="md-report" role="status">规则仅保存在本机</span></p>
+  <label><input id="md-enabled" type="checkbox"/> <strong>在 Markdown 批注中启用公式补全</strong></label>
+  <p>在空行输入 mk，接着输入 x1/y，再按两次 Tab 回到正文。独立公式用 dm。</p>
+  <fieldset style="border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;padding:8px 14px 12px;">
+    <legend>自动输入</legend>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px">
+      <label><input id="md-entry" type="checkbox"/> <span>公式入口 mk 和 dm</span></label>
+      <label><input id="md-tabout" type="checkbox"/> <span>Tab 跳出括号和公式</span></label>
+      <label><input id="md-subscript" type="checkbox"/> <span>自动下标 x12</span></label>
+      <label><input id="md-fraction" type="checkbox"/> <span>自动分式 (a+b)/</span></label>
+      <label><input id="md-accents" type="checkbox"/> <span>后缀修饰 xhat、xvec</span></label>
+      <label><input id="md-sizing" type="checkbox"/> <span>自动放大配对括号</span></label>
+    </div>
+  </fieldset>
+  <h2>快捷词规则</h2>
+  <p>每行写一个触发词，空格后写替换内容。按 Tab 从 $0 跳到 $1、$2。相同编号的占位符同步修改。</p>
+  <details style="margin-block:8px;">
+    <summary style="cursor:pointer">查看规则示例</summary>
+    <pre style="white-space:pre-wrap;user-select:text">ff \frac{$0}{$1}$2
+parn \frac{\partial^{&#36;{0:n}} &#36;{1:y}}{\partial &#36;{2:x}^{$0}}$3
+re:([a-z])check \check{[[0]]}</pre>
+    <p>用 re: 定义受限正则。[[0]] 代表第一个捕获组，输入 xcheck 会得到 \check{x}。</p>
+  </details>
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <strong><label for="md-latex">LaTeX</label></strong>
+    <button id="md-reset-latex" type="button">填入默认 LaTeX 规则</button>
+  </div>
+  <textarea id="md-latex" rows="7" spellcheck="false" wrap="off" style="display:block;width:100%;box-sizing:border-box;font:13px/1.5 monospace;padding:6px;margin:6px 0 12px;"></textarea>
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <strong><label for="md-typst">Typst</label></strong>
+    <button id="md-reset-typst" type="button">填入默认 Typst 规则</button>
+  </div>
+  <textarea id="md-typst" rows="5" spellcheck="false" wrap="off" style="display:block;width:100%;box-sizing:border-box;font:13px/1.5 monospace;padding:6px;margin:6px 0 12px;"></textarea>
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <button id="md-apply" type="button">保存规则</button>
+    <span id="md-report" role="status" aria-live="polite">设置仅保存在本机</span>
+  </div>
 </div>

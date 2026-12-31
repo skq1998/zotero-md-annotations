@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "Zotero Markdown Annotations (Performance Beta)",
-  "version": "1.2.0-alpha.1",
-  "description": "Render Markdown, KaTeX and Typst with package caching within Zotero PDF annotation comments.",
+  "name": "Mathdown",
+  "version": "1.2.0-beta.1",
+  "description": "Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerly Zotero Markdown Annotations.",
   "author": "Zhoas & Gemini",
   "homepage_url": "https://github.com/skq1998/zotero-md-annotations",
   "applications": {
