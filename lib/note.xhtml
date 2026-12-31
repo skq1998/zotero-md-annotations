@@ -24,13 +24,17 @@
     #quote[hidden] { display: none; }
     @media (max-width: 430px) {
       header { gap: 2px; padding-inline: 4px; }
-      header #markdown, #mode button { padding-inline: 5px; }
+      header #mode button { padding-inline: 5px; }
       header .icon { padding-inline: 5px; }
     }
-    @media (max-width: 470px) {
+    @media (max-width: 560px) {
       header { gap: 3px; padding: 6px; }
       header .icon, #markdown, #mode button { padding: 4px; }
       #page { margin-inline-start: 1px; }
+    }
+    @media (max-width: 380px) {
+      header { gap: 0; padding-inline: 2px; }
+      #page { display: none; }
     }
     .icon[hidden] { display: none; }
     #page { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
@@ -69,7 +73,9 @@
       </button>
       <span id="page" title="批注所在页"></span>
     </nav>
-    <button id="markdown" aria-pressed="false">MD</button>
+    <button id="markdown" class="icon" aria-pressed="false" aria-label="Markdown">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><path d="M3 2h14a2 2 0 012 2v8a2 2 0 01-2 2H3a2 2 0 01-2-2V4a2 2 0 012-2zM4.5 11V5.5L7 8.5l2.5-3V11M14 5v5.5M11.8 8.6L14 11l2.2-2.4"/></svg>
+    </button>
     <div id="mode" role="group" aria-label="显示方式">
       <button id="source" aria-pressed="false">源码</button>
     </div>
