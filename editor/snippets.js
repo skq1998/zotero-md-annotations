@@ -1,4 +1,4 @@
-import {isolateHistory} from '@codemirror/commands';
+import {invertedEffects, isolateHistory} from '@codemirror/commands';
 import {EditorView, ViewPlugin, keymap} from '@codemirror/view';
 import {ChangeSet, EditorState, Prec, StateEffect, StateField, Transaction} from '@codemirror/state';
 
@@ -17,6 +17,30 @@ const mapQueue = (points, changes) => changes.empty ? points :
 const placeholders = StateEffect.define({
     map: mapQueue
 });
+const commandEnd = StateEffect.define();
+// CM normally infers redo positions by mapping the old selection through
+// the replacement. That lands *after* a formula and can invert a selected
+// field on repeated undo/redo. Keep just the offsets, not document text.
+const remember = StateEffect.define({map: () => undefined});
+const replay = invertedEffects.of(tr => {
+    if (tr.isUserEvent('undo') || tr.isUserEvent('redo')) return tr.effects.filter(e => e.is(remember));
+    if (!tr.isUserEvent('input.complete')) return [];
+    return [remember.of({before: tr.startState.selection, after: tr.newSelection,
+        effects: tr.effects.filter(e => e.is(placeholders) || e.is(commandEnd))})];
+});
+// History transactions bypass filters. Restore the exact caret and active
+// template in the same view update, including native historyUndo/Redo events.
+export function withCompletionHistory(transactions) {
+    const tr = transactions.at(-1);
+    const saved = tr?.effects.find(e => e.is(remember))?.value;
+    if (!saved) return transactions;
+    const redo = tr.isUserEvent('redo');
+    const selection = redo ? saved.after : saved.before;
+    const effects = redo && tr.state.field(session, false) ? saved.effects : [];
+    if (!effects.length && selection.eq(tr.newSelection)) return transactions;
+    return [...transactions, tr.state.update({selection, effects, scrollIntoView: true,
+        annotations: Transaction.addToHistory.of(false)})];
+}
 const empty = Object.freeze([]);
 const session = StateField.define({
     create: () => empty,
@@ -103,8 +127,12 @@ const mirror = EditorState.transactionFilter.of(tr => {
 export class ContextIndex {
     lines = [null];
     through = 0;
-    update({docChanged, changes, startState, selectionSet}) {
-        if (docChanged || selectionSet) this.separateAt = undefined;
+    update(update) {
+        const {docChanged, changes, startState, selectionSet} = update;
+        if (docChanged || selectionSet || update.selection) {
+            const last = update.transactions?.at(-1) || update;
+            this.separateAt = last.effects?.find(e => e.is(commandEnd))?.value;
+        }
         if (!docChanged || !this.through) return;
         changes.iterChangedRanges(from => {
             if (from >= this.through) return;
@@ -183,7 +211,7 @@ const committedInput = suite => ViewPlugin.fromClass(class {
 
 export function completion(suite) {
     if (!suite) return [];
-    return [session, mirror, contextIndex, committedInput(suite), Prec.high(keymap.of([
+    return [session, mirror, replay, contextIndex, committedInput(suite), Prec.high(keymap.of([
         {key: 'Tab', run: view => complete(view, '', suite)}
     ])), EditorView.inputHandler.of((view, from, to, text, insert) => {
         const {main} = view.state.selection;
@@ -193,8 +221,10 @@ export function completion(suite) {
         // Keep a completed inline command tight against its closing dollar,
         // but don't turn a following letter into part of the command name.
         if (/^[A-Za-z]$/.test(text) && main.empty && view.plugin(contextIndex).separateAt === from) {
-            if (view.composing || view.compositionStarted || view.state.readOnly ||
-                view.state.selection.ranges.length !== 1 || insert?.().isUserEvent('input.type.compose')) return false;
+            if (view.composing || view.compositionStarted || view.state.readOnly || view.state.selection.ranges.length !== 1)
+                return false;
+            const typed = insert?.();
+            if (typed && (!typed.isUserEvent('input.type') || typed.isUserEvent('input.type.compose'))) return false;
             view.dispatch({changes: {from, insert: ' ' + text}, selection: {anchor: from + 2},
                 scrollIntoView: true, userEvent: 'input.type'});
             return true;
@@ -225,7 +255,8 @@ function complete(view, key, suite, insert) {
     if (state.readOnly || view.composing || view.compositionStarted || state.selection.ranges.length !== 1) return false;
     const pending = state.field(session);
     const {from: start, to} = selection;
-    if (!key && pending.length > 1 && !(selection.empty && state.sliceDoc(Math.max(0, to - 3), to) === 'par')) {
+    if (!key && pending.length > 1 && !(selection.empty &&
+        /(?:^|[^a-zA-Z\\])par$/.test(state.sliceDoc(Math.max(0, to - 4), to)))) {
         const next = pending.slice(1);
         view.dispatch({selection: next[0], effects: placeholders.of(next), scrollIntoView: true});
         return true;
@@ -237,7 +268,9 @@ function complete(view, key, suite, insert) {
     const before = line.text.slice(0, start - line.from);
     const after = state.sliceDoc(to, to + 256);
     const edit = suite.match(before, key, after, state.sliceDoc(start, to), prior);
-    if (!edit || insert?.().isUserEvent('input.type.compose')) return false;
+    if (!edit) return false;
+    const typed = insert?.();
+    if (typed && (!typed.isUserEvent('input.type') || typed.isUserEvent('input.type.compose'))) return false;
     if (edit.jump) {
         view.dispatch({selection: {anchor: to + edit.jump}, scrollIntoView: true});
         return true;
@@ -271,7 +304,19 @@ function complete(view, key, suite, insert) {
     const spec = {changes, selection: points[0] || {anchor: caret},
         annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')], scrollIntoView: true};
     if (points.length) spec.effects = placeholders.of(points);
-    view.dispatch(spec);
-    if (edit.separate) view.plugin(contextIndex).separateAt = caret;
+    else if (edit.separate) spec.effects = commandEnd.of(caret);
+    if (typed && selection.empty && !edit.extendIndex) {
+        // Emit one view update with two history steps: the literal keystroke
+        // and the expansion. Undo brings back "mk", "x/" or the full trigger.
+        // Compute the result against the pre-input doc so filters (including
+        // linked fields) see the same offsets as the completion engine.
+        const target = state.update(spec);
+        const rewrite = typed.state.update({
+            changes: typed.changes.invert(state.doc).compose(target.changes),
+            selection: target.newSelection, effects: target.effects,
+            annotations: spec.annotations, scrollIntoView: true, filter: false
+        });
+        view.dispatch([typed, rewrite]);
+    } else view.dispatch(spec);
     return true;
 }

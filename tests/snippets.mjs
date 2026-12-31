@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {EditorState} from '@codemirror/state';
+import {EditorState, Transaction} from '@codemirror/state';
 import {history, redo, undo} from '@codemirror/commands';
 import {EditorView, keymap} from '@codemirror/view';
-import {completion, ContextIndex, finishMirrors, snippetFields} from '../editor/snippets.js';
+import {completion, ContextIndex, finishMirrors, snippetFields, withCompletionHistory} from '../editor/snippets.js';
 
 const scope = {};
 runInNewContext(readFileSync('lib/latex-suite.js','utf8'), scope);
@@ -12,9 +12,12 @@ const suite = scope.LatexSuite;
 const view = {
     plugin() { return view.index; },
     dispatch(spec) {
-        const tr = view.state.update(spec);
-        view.index.update(tr);
-        view.state = tr.state;
+        const transactions = Array.isArray(spec) ? spec : [spec instanceof Transaction ? spec : view.state.update(spec)];
+        for (const tr of withCompletionHistory(transactions)) {
+            assert.equal(tr.startState, view.state);
+            view.index.update(tr);
+            view.state = tr.state;
+        }
     }
 };
 function init(doc = '', anchor = doc.length) {
@@ -160,6 +163,42 @@ assert.ok(undo(view));
 assert.equal(view.state.doc.toString(), initial);
 assert.ok(redo(view));
 assert.equal(view.state.doc.toString(), committed);
+for (const [prefix, trigger] of [['', 'mk'], ['中文 ', 'dm'], ['$', 'x/'], ['$', '@a'],
+    ['$', 'x1'], ['$', 'xhat'], ['$', 'ff'], ['$', 'parn'], ['\x60typst: ', 'sq']]) {
+    init(prefix);
+    type(trigger);
+    const result = view.state.doc.toString();
+    const position = cursor(), markers = fields();
+    assert.notEqual(result, prefix + trigger);
+    for (let i = 0; i < 3; i++) {
+        assert.ok(undo(view));
+        assert.equal(cursor(), prefix + trigger + '|');
+        assert.ok(redo(view));
+        assert.equal(cursor(), position);
+        assert.deepEqual(fields(), markers);
+    }
+}
+init();
+type('mk@a');
+assert.ok(undo(view));
+assert.ok(redo(view));
+type('x');
+assert.equal(cursor(), '$\\alpha x|$');
+init();
+type('mkparn');
+assert.ok(undo(view));
+assert.ok(redo(view));
+type('3', 'Tab', 'g', 'Tab', 'z', 'Tab', 'Tab');
+assert.equal(cursor(), '$\\frac{\\partial^{3} g}{\\partial z^{3}}$|');
+init();
+type('mkff', 'spar', 'Tab','b','Tab','Tab');
+assert.equal(cursor(), '$\\frac{spar}{b}$|');
+init('$');
+type('x12');
+assert.ok(undo(view));
+assert.equal(cursor(), '$x_{1}|');
+assert.ok(undo(view));
+assert.equal(cursor(), '$x1|');
 for (const [template, keys, result] of [
     ['$0$1$2', ['AB','Tab','CD','Tab'], 'ABCD|'],
     ['$0$0$0=$1', ['ab','Tab','z'], 'ababab=z|'],

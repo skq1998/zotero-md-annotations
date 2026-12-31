@@ -3,7 +3,7 @@ import {EditorView, GutterMarker, highlightActiveLineGutter, keymap, lineNumbers
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
 import {continueList, writing} from './commands.js';
-import {completion} from './snippets.js';
+import {completion, withCompletionHistory} from './snippets.js';
 import {snippetFeedback} from './snippet-feedback.js';
 import {labels} from './labels.js';
 
@@ -71,6 +71,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
     ];
     const view = new EditorView({
         parent, doc: source,
+        dispatchTransactions: (transactions, view) => view.update(withCompletionHistory(transactions)),
         extensions: [
             history(), keymap.of([
                 {key: "Enter", run: enter(true), shift: enter(false)},

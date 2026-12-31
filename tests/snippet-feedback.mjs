@@ -13,7 +13,12 @@ const index = new ContextIndex();
 const view = {
     plugin: () => index,
     state: EditorState.create({doc: '$', selection: {anchor: 1}, extensions: [completion(scope.LatexSuite), snippetFeedback]}),
-    dispatch(spec) { const tr = view.state.update(spec); index.update(tr); view.state = tr.state; }
+    dispatch(spec) {
+        for (const tr of Array.isArray(spec) ? spec : [view.state.update(spec)]) {
+            index.update(tr);
+            view.state = tr.state;
+        }
+    }
 };
 function type(text) {
     for (const key of text) {
