@@ -60,7 +60,7 @@ async function run() {
         windowState: 0, STATE_NORMAL: 0, innerWidth: 550, innerHeight: 470, screenX: 10, screenY: 40
     };
     const quotes = [];
-    const hooks = {ready(refresh, _, check) { controls.refreshQuote = refresh; controls.checkRemoved = check; }, renderQuote(element, source) { quotes.push(source); }, mount(doc, host, initial, changed, plain, probe, showNumbers) {
+    const hooks = {ready(refresh, _, check) { controls.refreshQuote = refresh; controls.checkItem = check; }, renderQuote(element, source) { quotes.push(source); }, mount(doc, host, initial, changed, plain, probe, showNumbers) {
         controls.numbered = showNumbers;
         assert.equal(plain, !annotation.tags.some(tag => tag.name === '#md'));
         text = initial;
@@ -337,23 +337,35 @@ async function run() {
     assert.ok(closed);
     assert.equal(timers.size, 0);
 
+    // A note dragged to another page shows its new page at once.
+    {
+        const {pageLabel, position} = annotation;
+        context.setup(child, reader, 'A', hooks);
+        Object.assign(annotation, {pageLabel: 'xii', position: {...position, pageIndex: 11}});
+        controls.checkItem();
+        assert.match(controls.page.textContent, /xii/);
+        assert.match(controls.back.title, /xii/);
+        assert.match(child.document.title, /xii/);
+        Object.assign(annotation, {pageLabel, position});
+    }
+
     // Deleting the annotation closes its editor, but never drops a draft.
     manager._triggerSaving = () => {};
     annotation.comment = persisted = 'saved';
     for (const remove of [() => { erased = true; }, () => { trashed = true; }]) {
         closed = false;
         context.setup(child, reader, 'A', hooks);
-        controls.checkRemoved();
+        controls.checkItem();
         assert.ok(!closed);
         edit('draft');
         remove();
-        controls.checkRemoved();
+        controls.checkItem();
         assert.ok(!closed);
         assert.equal(controls.status.textContent, '原批注已删除，请复制未保存的内容');
         assert.equal(text, 'draft');
         assert.equal(timers.size, 0);
         edit('saved');
-        controls.checkRemoved();
+        controls.checkItem();
         assert.ok(closed);
         assert.equal(timers.size, 0);
         erased = trashed = false;
@@ -362,7 +374,7 @@ async function run() {
     closed = false;
     erased = true;
     context.setup(child, reader, 'A', hooks);
-    controls.checkRemoved();
+    controls.checkItem();
     assert.ok(!closed);
     erased = false;
     annotation.readOnly = true;

@@ -1392,8 +1392,8 @@ var ZoteroMarkdownAnnotations = {
                         win.setTimeout(attachTitles, 0);
                     }
                     if (type === 'item') {
-                        if (event !== 'delete' && event !== 'trash') return;
-                        for (const check of [...removalChecks.values()]) {
+                        if (!['delete', 'trash', 'modify'].includes(event)) return;
+                        for (const check of [...itemChecks.values()]) {
                             try { check(); } catch (error) { Zotero.logError(error); }
                         }
                         return;
@@ -1580,7 +1580,7 @@ var ZoteroMarkdownAnnotations = {
             const notes = new Map();
             const quoteRefresh = new Map();
             const closeDetached = new WeakMap();
-            const removalChecks = new Map();
+            const itemChecks = new Map();
             const panels = new Map();
             function editablePDFAnnotation(reader, key) {
                 if (reader?.type !== 'pdf') return;
@@ -1690,15 +1690,15 @@ var ZoteroMarkdownAnnotations = {
                         return editor;
                     },
                     renderQuote: (element, source) => renderInto(element, source, element, true),
-                    ready(refresh, requestClose, checkRemoved) {
-                        removalChecks.set(child, checkRemoved);
+                    ready(refresh, requestClose, checkItem) {
+                        itemChecks.set(child, checkItem);
                         if (!panel) closeDetached.set(child, requestClose);
                         quoteRefresh.set(id, refresh);
                         closePopup();
                     },
                     release: () => {
                         closeDetached.delete(child);
-                        removalChecks.delete(child);
+                        itemChecks.delete(child);
                         if (notes.get(id) === child) {
                             notes.delete(id);
                             quoteRefresh.delete(id);
@@ -1755,8 +1755,10 @@ var ZoteroMarkdownAnnotations = {
                         const view = [internal?._primaryView, internal?._secondaryView].find(v => v?._iframe === Cu.waiveXrays(frame));
                         // A PDF that is still loading gets here again with its load event.
                         if (view?._iframeWindow && !drawing.has(view)) {
-                            drawing.set(view, ui.installFreeHighlight(view, () => Boolean(Zotero.Prefs.get(freeHighlightPref)),
-                                readerAccess(doc.defaultView)));
+                            const access = readerAccess(doc.defaultView);
+                            const restore = [ui.installFreeHighlight(view, () => Boolean(Zotero.Prefs.get(freeHighlightPref)), access),
+                                ui.installNoteMoves(view, access)];
+                            drawing.set(view, () => restore.forEach(undo => undo()));
                         }
                     }
                 }
