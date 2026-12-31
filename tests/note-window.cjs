@@ -40,7 +40,8 @@ async function run() {
         Zotero: {
             locale: 'zh-CN',
             Reader: {_readers: [reader], getByTabID: () => active, open: (id, loc) => calls.push([id, loc])},
-            Items: {getByLibraryAndKey: () => ({annotationComment: persisted, hasTag: name => annotation.tags.some(t => t.name === name), hasChanged: () => false})},
+            Items: {getByLibraryAndKey: () => ({annotationComment: persisted, hasTag: name => annotation.tags.some(t => t.name === name),
+                getTags: () => annotation.tags.map(t => ({tag: t.name})), hasChanged: () => false})},
             Promise: {delay: async () => {}}, logError: error => errors.push(error)
         }
     };
@@ -60,7 +61,7 @@ async function run() {
     const quotes = [];
     const hooks = {ready() {}, renderQuote(element, source) { quotes.push(source); }, mount(doc, host, initial, changed, plain, probe, showNumbers) {
         controls.numbered = showNumbers;
-        assert.equal(plain, !annotation.tags.some(tag => tag.name === '#md'));
+        assert.equal(plain, annotation.tags.some(tag => tag.name === '#md-off'));
         text = initial;
         edit = value => { text = value; changed(); };
         return {focus() {}, text: () => text, setSource() {},
@@ -81,7 +82,9 @@ async function run() {
     context.setup(child, reader, 'A', hooks);
     assert.equal(controls.numbered, false);
     assert.equal(controls.lineNumbers.title, '显示行号');
-    assert.deepEqual(annotation.tags.map(t => t.name), ['#md', 'keep', '#md-note']);
+    // Opening a note writes nothing. Editing it adds the tag for filtering.
+    assert.deepEqual(annotation.tags.map(t => t.name), ['#md', 'keep']);
+    assert.equal(writes, 0);
     assert.ok(!controls.back.disabled);
     await controls.back.onclick();
     assert.equal(controls.back.disabled, true);
@@ -119,8 +122,6 @@ async function run() {
         timers.delete(callback);
         callback();
     };
-    assert.equal(writes, 1); // First open adds the tag, independent of text edits.
-    writes = 0;
     edit('idle');
     const saveTimers = [...timers.keys()];
     controls.lineNumbers.onclick();
@@ -133,6 +134,7 @@ async function run() {
     assert.equal(writes, 0);
     fire(2000);
     assert.equal(persisted, 'idle');
+    assert.deepEqual(annotation.tags.map(t => t.name), ['#md', 'keep', '#md-note']);
     assert.equal(controls.status.textContent, '已保存');
     assert.equal(manager._skipAnnotationSavingDebounce, undefined);
     edit('continuous 1');
@@ -186,7 +188,24 @@ async function run() {
     listeners.unload();
     assert.equal(persisted, 'unload draft');
     assert.equal(timers.size, 0);
-    for (const tags of [[], [{name: '#md-note'}]]) {
+    let removed = false, switched = false;
+    const panel = {dispose() { removed = true; }};
+    context.setup(child, reader, 'A', {...hooks, panel, mount(...args) {
+        return {...hooks.mount(...args), flushInput() {}};
+    }});
+    edit('split draft');
+    annotation.comment = 'remote';
+    await panel.requestClose(() => { switched = true; });
+    assert.ok(!removed && !switched && !controls.closeWarning.hidden);
+    controls.keepEditing.onclick();
+    assert.equal(text, 'split draft');
+    assert.ok(errors.pop().message.includes('changed elsewhere'));
+    annotation.comment = persisted;
+    await panel.requestClose(() => { switched = true; });
+    assert.ok(removed && switched);
+    assert.equal(persisted, 'split draft');
+    listeners.unload();
+    for (const tags of [[{name: '#md-off'}], [{name: '#md-note'}, {name: '#md-off'}]]) {
         annotation.tags = tags;
         persisted = annotation.comment = '';
         const before = writes;
@@ -205,7 +224,7 @@ async function run() {
         assert.equal(text, '手动保存');
         listeners.unload();
     }
-    annotation.tags = [{name: 'keep'}];
+    annotation.tags = [{name: 'keep'}, {name: '#md-off'}];
     context.setup(child, reader, 'A', hooks);
     assert.equal(controls.markdown['aria-pressed'], 'false');
     edit('草稿 $x$');
@@ -217,13 +236,13 @@ async function run() {
     assert.equal(controls.plain, false);
     assert.equal(controls.mode.hidden, false);
     assert.equal(controls.markdown['aria-pressed'], 'true');
-    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md', '#md-note']);
+    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md-note']);
     controls.source.onclick();
     assert.equal(controls.source['aria-pressed'], 'true');
     controls.markdown.onclick();
     assert.equal(controls.mode.hidden, true);
     assert.equal(controls.plain, true);
-    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md-note']);
+    assert.deepEqual(annotation.tags.map(t => t.name), ['keep', 'later', '#md-note', '#md-off']);
     controls.markdown.onclick();
     assert.equal(controls.live['aria-pressed'], 'true');
     assert.equal(timers.size, 0);
@@ -265,10 +284,11 @@ async function run() {
     controls.save.onclick();
     assert.equal(persisted, '**comment**');
     assert.equal(annotation.text, 'original quote');
-    assert.deepEqual(annotation.tags, [{name: '#md'}]);
+    assert.deepEqual(annotation.tags, []);
     controls.markdown.onclick();
+    assert.deepEqual(annotation.tags.map(t => t.name), ['#md-off']);
     controls.markdown.onclick();
-    assert.deepEqual(annotation.tags.map(t => t.name), ['#md']);
+    assert.deepEqual(annotation.tags, []);
     annotation.comment = 'external';
     controls.markdown.onclick();
     assert.equal(controls.markdown['aria-pressed'], 'true');

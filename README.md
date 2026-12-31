@@ -1,35 +1,39 @@
 # Zotero Markdown Annotations
 
-## v1.0.0 · Zotero 11.x only
+## v1.1.0-beta.1 · Zotero 11.x only
 
-本版仅支持 Zotero 11。批注默认使用 Zotero 原生文本编辑和显示。带有原生标签 `#md` 的批注自动使用 Markdown 模式。
+本版仅支持 Zotero 11。批注默认按 Markdown 显示，可以逐条关闭。
 
 ### 界面语言 / Interface language
 
 界面跟随 Zotero 的语言设置，中文环境显示中文，其他语言显示英文。
 
-The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Click **MD** on an annotation to enable Markdown, switch between **Preview** and **Source**, and double-click an annotation to edit it in a separate window.
+The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Annotations are shown as Markdown by default. Use the icons in the header of an annotation to turn Markdown off or to show the source, and double-click an annotation to edit alongside the PDF. Use the pop-out arrow to open a separate window.
 
 ### PDF 弹窗编辑
 
-点击批注或展开阅读器侧栏卡片，在页码下方点 **MD** 启用这一条批注的 Markdown 预览。按钮高亮时再点一次，恢复原生文本。开关只在当前批注上添加或移除 Zotero 原生标签 `#md`，保留其他标签和正文。也可以直接在批注上手动增删该标签。没有选中 MD 的批注不启动 Markdown、LaTeX 或 Typst 渲染。
+所有批注默认按 Markdown 显示，不需要添加标签，正文也不会改动。点击批注或展开阅读器侧栏卡片，标题栏右侧的 **M↓** 图标是这一条批注的 Markdown 开关，**`< >`** 图标切换预览和源码。
 
-标签随 Zotero 数据同步。另一台电脑安装本插件 并完成同步后即可识别，无需重新点击 MD。WebDAV 附件设置不变。共享文库的成员也能看到标签。已有 `#md` 标签的批注会直接启用。
+- 关闭后显示 Zotero 原生文本，并在这条批注上记录标签 `#md-off`。再次打开时移除该标签。
+- 用 Zotero 自带的粗体、斜体、上标或下标写成的评论默认保持原样，打开后记录标签 `#md`。
+- 旧版留下的 `#md` 仍然有效，不必清理。阅读器的批注卡片不显示这两个标签，标签选择器中仍可以看到。
 
-启用 MD 后，单击弹窗中的正文或公式即可在原处进入 CodeMirror 6 编辑。单区即时渲染模式下，点击公式或将光标移入标记内部可查看源码，光标移出后恢复排版。点「源码」可显示全部标记，点「预览」切回。两种模式共享选区和撤销历史。侧栏仍使用原有按钮。
+标签随 Zotero 数据同步。另一台电脑安装本插件 并完成同步后即可识别，无需重新设置。WebDAV 附件设置不变。共享文库的成员也能看到标签。旧版插件只认识 `#md`，请在各台电脑上一起升级。
+
+单击弹窗中的正文或公式即可在原处进入 CodeMirror 6 编辑。单区即时渲染模式下，点击公式或将光标移入标记内部可查看源码，光标移出后恢复排版。点 `< >` 可显示全部标记，再点一次切回。两种模式共享选区和撤销历史。侧栏仍使用原有按钮。
 
 - 即时渲染覆盖常见标题、粗体、斜体、删除线、链接文字、行内代码、LaTeX 公式、行内 Typst 和 Typst 代码块。表格等其他语法在编辑时保留源码，关闭并重新打开批注可查看完整预览。含缺失包的 Typst 内容可能触发下文说明的自动下载。
 - 滚动当前 PDF 正文会自动关闭小弹窗。滚动编辑区、公式或另一分栏不会触发关闭。需要翻页对照时，可点 **四角放大图标** 转到独立窗口。批注评论只保存源码。
 
 ### 草稿和保存
 
-Markdown 小窗和独立窗口共用同一保存策略。输入时正文只在 CodeMirror 内存中更新，停笔约 2 秒或持续输入约 10 秒后提交。切回 PDF、切换批注、退出编辑、打开独立窗口或按 **Ctrl+S**（macOS 用 **⌘S**）会立即提交当前修改。保存前，文库仍显示上次提交的内容，程序崩溃可能导致内存中的修改丢失。
+Markdown 小窗、分栏和独立窗口共用同一保存策略。输入时正文只在 CodeMirror 内存中更新，停笔约 2 秒或持续输入约 10 秒后提交。切回 PDF、切换批注、退出编辑、打开独立窗口或按 **Ctrl+S**（macOS 用 **⌘S**）会立即提交当前修改。保存前，文库仍显示上次提交的内容，程序崩溃可能导致内存中的修改丢失。
 
 ### 文库列表和右侧预览
 
-在文库的 PDF 下展开批注，带 `#md` 或 `#md-note` 的 Note 优先显示第一个 Markdown 标题，找不到标题时取首个非空正文行。代码围栏和独立公式块不参与标题提取。标题后用淡色显示原 PDF 页码，例如 **量子光学与光场** · p. 198。仅调整列表显示，不改变批注正文、标签和同步内容。普通便签和高亮沿用原生显示。
+在文库的 PDF 下展开批注，开启 Markdown 或带 `#md-note` 的 Note 优先显示第一个 Markdown 标题，找不到标题时取首个非空正文行。代码围栏和独立公式块不参与标题提取。标题后用淡色显示原 PDF 页码，例如 **量子光学与光场** · p. 198。仅调整列表显示，不改变批注正文、标签和同步内容。普通便签和高亮沿用原生显示。
 
-选中一条或多条批注后，右侧原生卡片会按各自的 `#md` 标签显示 Markdown、LaTeX 和 Typst 预览。未启用 MD 的批注保留原文。页码、引文、标签和从批注创建笔记的操作仍由 Zotero 管理。右侧预览只读，不会把渲染内容写入文库。
+选中一条或多条批注后，右侧原生卡片会显示 Markdown、LaTeX 和 Typst 预览。关闭 Markdown 的批注保留原文。页码、引文、标签和从批注创建笔记的操作仍由 Zotero 管理。右侧预览只读，不会把渲染内容写入文库。
 
 ### 区域高亮
 
@@ -60,15 +64,15 @@ To highlight without selecting text, pick the highlight tool, open its color men
 
 PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅读器侧栏展开批注后双击高亮原文，用 Zotero 自带的编辑把公式改写成 `$…$`、`$$…$$` 或 `` `typst: …` ``，点到别处即可看到渲染结果。侧栏、独立窗口和文库右侧预览都会显示。
 
-- 只对已启用 MD 且原文中写有公式的高亮和下划线生效，其他摘录保持原样。
+- 只对开启 Markdown 且原文中写有公式的高亮和下划线生效，其他摘录保持原样。
 - 插件只负责显示，不会改写原文。再次双击看到的仍是所写的源码。
 - 修改后的原文由 Zotero 保存和同步，导出批注、从批注创建笔记时使用的也是修改后的文本。
 
-To render formulas in highlighted text, enable MD, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
+To render formulas in highlighted text, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
 
 ### 拖到 Zotero 笔记
 
-把启用了 MD 的批注拖到 Zotero 笔记中，或用「添加到笔记」「从批注创建笔记」，评论中的 Markdown 和公式会转换为笔记自带的格式，直接显示渲染结果。
+把开启 Markdown 的批注拖到 Zotero 笔记中，或用「添加到笔记」「从批注创建笔记」，评论中的 Markdown 和公式会转换为笔记自带的格式，直接显示渲染结果。
 
 - `$…$` 和 `$$…$$` 成为 Zotero 笔记的公式，点击即可编辑。标题、列表、粗体、表格等也会保留格式。
 - 笔记只支持 LaTeX。`` `typst: …` `` 和只含一条公式的 Typst 代码块会自动改写为 LaTeX。无法改写的内容，例如用 wicked 包画的 Wick 收缩，会以图片存入笔记。图片不能在笔记中编辑，并在笔记中独占一行，因此适合写成代码块。需要改动时请修改批注后重新拖入。
@@ -76,17 +80,23 @@ To render formulas in highlighted text, enable MD, double-click the text in the 
 - 高亮原文中写有公式时也会转换。Zotero 不允许引文中夹有公式，这样的引文会成为普通文字，仍可从后面的引用跳到该页。
 - 转换只发生在加入笔记时。笔记和批注此后互不影响，停用插件后笔记中的公式仍会显示。已经在笔记中的源码不会改变。
 
-Annotations with MD enabled turn into formatted text and native formulas when added to a Zotero note. Typst formulas are rewritten as LaTeX where possible and stored as pictures otherwise.
+图片存为白底黑字的 PNG，导出和在其他设备上查看都不受影响。安装本插件时，深色模式的笔记中会自动反色显示，存储的图片不变。
 
-### PDF 批注独立窗口
+Annotations with Markdown turned on turn into formatted text and native formulas when added to a Zotero note. Typst formulas are rewritten as LaTeX where possible and stored as pictures otherwise.
 
-单击 PDF 批注打开小弹窗。双击可编辑的批注，或点击小弹窗中的 **四角放大图标**，即可在独立窗口编辑该批注的评论。独立窗口只编辑评论，不改动高亮和下划线的摘录。同一条批注再次双击会聚焦已有窗口。可以切换 PDF 标签页，把窗口拖到另一块屏幕，或用系统分屏。
+### PDF 分栏和独立窗口
 
-- 点击独立窗口右上方的 **MD** 切换普通文本和 Markdown。按钮高亮表示已开启，旁边的「源码」只切换显示方式。切换 MD 会一起保存当前草稿和标签，保留光标与撤销历史。关闭 MD 会移除 `#md`，保留 `#md-note` 和其他标签。
-- 无需提前打开 MD。没有 `#md` 时，独立窗口可直接输入并保存普通文本，保留原标签，不启用公式渲染。
+单击批注打开小窗，双击可编辑批注打开右侧编辑栏。阅读与笔记各自滚动。单击另一条批注可以对照阅读，双击另一条则在保存当前笔记后切换。每个 PDF 标签页有自己的分栏。
+
+拖动分隔线调整宽度，或聚焦分隔线后按左右方向键微调。双击分隔线恢复默认 40%。宽度比例保存在本机，不随文库同步。窄窗口会限制可用宽度。
+
+点击分栏右上角的 ↗ 可将当前笔记移到独立窗口，点击 × 收起分栏。小窗的四角图标仍可直接打开独立窗口。将 PDF 标签页移动到其他窗口时分栏会收起，可再次双击打开。
+
+- 点击分栏或独立窗口右上方的 **M↓** 切换普通文本和 Markdown。图标高亮表示已开启，旁边的「源码」只切换显示方式。切换时会一起保存当前草稿和标签，保留光标与撤销历史，以及 `#md-note` 和其他标签。
+- 关闭 Markdown 时，独立窗口可直接输入并保存普通文本，不启用公式渲染。
 - 独立窗口左上角显示批注页码，顶部细线使用批注颜色，工具栏下方显示高亮原文。点击 **←** 记住当前 PDF 的页内位置并后退到批注，点击 **→** 前进到刚才的阅读位置。可以反复往返，每次后退都重新记录出发位置。跳转后焦点回到独立编辑窗口。每个窗口只在内存中保留最近一次出发位置。
-- 只有启用 MD 的 Note 便签在打开独立窗口时会自动添加 `#md-note`，可用它筛选长笔记。此标签不控制双击或 Markdown 模式。
-- 带 `#md` 的批注支持即时渲染和仅源码。通过阅读器保存原批注，不创建额外条目。若原 PDF 被关闭或正文在别处改动，注意窗口底部的保存提示，必要时先复制未保存的内容。
+- 在分栏或独立窗口中修改过的 Markdown 便签会自动添加 `#md-note`，可用它筛选长笔记。只打开不修改不会添加。此标签不控制双击或 Markdown 模式。
+- 开启 Markdown 的批注支持即时渲染和仅源码。通过阅读器保存原批注，不创建额外条目。若原 PDF 被关闭或正文在别处改动，注意窗口底部的保存提示，必要时先复制未保存的内容。
 - 有未保存的修改时，底部会出现 **保存** 按钮，点击可立即提交。底部的“已保存”表示本机 Zotero 已确认正文，云同步进度由 Zotero 管理。
 - 关闭独立窗口时会先尝试保存。如果保存一直没有响应，再点一次关闭可跳过等待。可选择「继续编辑」，或先复制草稿，再点「放弃未保存的更改并关闭」。这不会撤回已提交给 Zotero 的修改。
 - 正常关闭时记住普通窗口的位置、宽度和高度。布局保存在本机，不随文库同步。
@@ -103,7 +113,7 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 
 ### 本机性能诊断
 
-1. 双击 PDF 批注打开独立窗口，在右上角「⋯」菜单中点「开启诊断」。默认关闭，只记录这个窗口。
+1. 双击 PDF 批注打开分栏，在右上角「⋯」菜单中点「开启诊断」。默认关闭，只记录这个窗口。
 2. 正常编辑一两分钟。建议试试中文输入、公式、停笔自动保存，再切到「源码」输入一段。切回 PDF 时暂停长帧统计。
 3. 点「导出 JSON」自动停止并选择保存位置。也可以先点「停止诊断」再导出。取消保存后可以重试。重新诊断或关闭窗口会清空上次记录，请先导出。
 
@@ -191,7 +201,7 @@ $ pdv(f,x,y,[1,2]) $
 ````
 
 - **加载顺序**为内置包、本地缓存、Typst Universe。使用完整的 `@preview/包名:主版本.次版本.修订号`。编译器遇到缺失的依赖时会继续下载并重试，直到编译成功或出现错误。不会预取未执行的分支，也不会自动升级。离线前请先在线预览需要使用的公式。
-- **隐私**。自动下载默认开启。预览已启用 MD 的 Typst 批注时可能触发请求，包括共享文库中的批注。包下载只向 `https://packages.typst.org/preview/` 请求对应名称和版本的压缩包，不上传 PDF 或批注正文。包名可由 Typst 代码生成，处理不受信任的批注时建议先关闭自动下载。
+- **隐私**。自动下载默认开启。预览含 Typst 的批注时可能触发请求，包括共享文库中的批注。包下载只向 `https://packages.typst.org/preview/` 请求对应名称和版本的压缩包，不上传 PDF 或批注正文。包名可由 Typst 代码生成，处理不受信任的批注时建议先关闭自动下载。
 - **仅离线模式**。在 Zotero 设置 → 高级 → 配置编辑器中，将布尔首选项 `extensions.zotero.mdAnnotations.autoDownload` 设为 `false`（如不存在可新建）。已缓存和内置的包仍可使用。恢复为 `true` 后重新打开批注可重试。
 - **缓存位置**为 Zotero 配置文件夹下的 `zotero-md-annotations/packages/preview/`。每个版本保存为独立的 `.tar.gz` 文件，仅在内存中解压。缓存不会自动同步或清理。退出 Zotero 后可删除相应压缩包以释放空间。
 - **限制**。仅支持明确指定版本的 `@preview` 包。单包下载上限 8 MiB，解压上限 32 MiB、4096 个文件，每个代码块最多补齐 24 个包。每次下载超时 20 秒，每轮编译超时 10 秒。依赖本机字体、外部文件或不兼容编译器版本的包仍可能无法渲染。失败时悬停源码查看原因。
@@ -205,8 +215,8 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
    打开 Zotero，进入 `工具 -> 附加组件`。
 3. Click the gear icon and select `Install Add-on From File...`, then choose the downloaded `.xpi`.
    点击右上角齿轮图标，选择 `从文件安装附加组件...`，选择下载的 `.xpi` 文件即可。
-4. Select MD for an annotation and click the text or a formula to edit in place. The expand icon opens a separate editor window.
-   在 PDF 批注中先点 MD，再单击正文或公式编辑。
+4. Select an annotation and click the text or a formula to edit in place. The expand icon opens a separate editor window.
+   在 PDF 批注中单击正文或公式即可编辑。
 
 ## Automatic updates / 自动更新
 
@@ -220,7 +230,7 @@ Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. 
 
 ### v1.0.0
 
-- 仅支持 Zotero 11。升级后如批注显示源码，请点击 MD。原生标签 `#md` 随批注同步。
+- 仅支持 Zotero 11。如批注显示源码，请点击标题栏的 **M↓** 图标。
 - 新增 CodeMirror 6 即时渲染、独立编辑窗口、行号、批注定位和中英文界面。
 - 支持高亮原文中的公式，改进 Markdown 源码保留、编辑焦点和跨窗口移动。
 - 合并连续编辑的保存请求，按需渲染并在内存中缓存预览。Typst 包保留本机缓存。
@@ -235,7 +245,7 @@ Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. 
 
 ### v0.3.1
 - 批注弹窗根据 KaTeX 块公式和 Typst 图片的实际宽度自动展开。阅读器空间不足时等比缩放，支持手动拖动右下角调整大小。
-- 在带有「MD 预览」按钮的批注编辑器中隐藏选中文字时出现的富文本格式工具栏，保留文本选择和复制粘贴。
+- 在开启 Markdown 的批注编辑器中隐藏选中文字时出现的富文本格式工具栏，保留文本选择和复制粘贴。
 
 ### v0.3.0
 - 支持从 Typst Universe 按需下载指定版本及其依赖，缓存到 Zotero 配置文件夹，支持关闭联网。

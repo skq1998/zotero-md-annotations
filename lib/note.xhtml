@@ -24,12 +24,21 @@
     #quote[hidden] { display: none; }
     @media (max-width: 430px) {
       header { gap: 2px; padding-inline: 4px; }
-      header #markdown, #mode button { padding-inline: 5px; }
+      header #mode button { padding-inline: 5px; }
       header .icon { padding-inline: 5px; }
     }
+    @media (max-width: 560px) {
+      header { gap: 3px; padding: 6px; }
+      header .icon, #markdown, #mode button { padding: 4px; }
+      #page { margin-inline-start: 1px; }
+    }
+    @media (max-width: 380px) {
+      header { gap: 0; padding-inline: 2px; }
+      #page { display: none; }
+    }
+    .icon[hidden] { display: none; }
     #page { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
     #markdown, #status { margin-inline-start: auto; }
-    #markdown { font-weight: 600; }
     #lineNumbers[aria-pressed="true"], #markdown[aria-pressed="true"] { color: var(--accent); border-color: transparent;
       background: color-mix(in srgb, var(--accent) 16%, transparent); }
     #mode { display: flex; padding: 2px; border-radius: 7px; background: color-mix(in srgb, CanvasText 9%, transparent); }
@@ -66,7 +75,9 @@
       </button>
       <span id="page" title="批注所在页"></span>
     </nav>
-    <button id="markdown" aria-pressed="false">MD</button>
+    <button id="markdown" class="icon" aria-pressed="false" aria-label="Markdown">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><path d="M3 2h14a2 2 0 012 2v8a2 2 0 01-2 2H3a2 2 0 01-2-2V4a2 2 0 012-2zM4.5 11V5.5L7 8.5l2.5-3V11M14 5v5.5M11.8 8.6L14 11l2.2-2.4"/></svg>
+    </button>
     <div id="mode" role="group" aria-label="显示方式">
       <button id="live" aria-pressed="true">预览</button>
       <button id="source" aria-pressed="false">源码</button>
@@ -77,6 +88,8 @@
     <button id="more" class="icon" popovertarget="menu" title="更多" aria-label="更多">
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" d="M3 8h.01M8 8h.01M13 8h.01"/></svg>
     </button>
+    <button hidden="hidden" id="popOut" class="icon" title="在独立窗口编辑批注" aria-label="在独立窗口编辑批注"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H2v11h11v-4M8 8l6-6M9 2h5v5"/></svg></button>
+    <button hidden="hidden" id="closePane" class="icon" title="关闭分栏" aria-label="关闭分栏"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
     <div id="menu" popover="auto">
       <button id="diagnose" popovertarget="menu" popovertargetaction="hide" aria-pressed="false" title="仅在内存中记录本窗口的性能数据，不含正文。重新开始会清空上次记录。">开启诊断</button>
       <button id="exportDiagnostics" popovertarget="menu" popovertargetaction="hide" hidden="hidden" title="停止记录并保存到本地">导出 JSON</button>

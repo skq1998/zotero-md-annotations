@@ -17,7 +17,7 @@ assert.equal(noteTitle('  \nC# and #tags\nBody'), 'C# and #tags');
 assert.equal(noteTitle('$$ x $$'), '');
 const source = '## One\nTwo';
 const item = {annotationType: 'note', annotationPageLabel: 'iv', annotationComment: source,
-    isAnnotation: () => true, hasTag: name => name === '#md-note'};
+    isAnnotation: () => true, getTags: () => [{tag: '#md-off'}], hasTag: name => name === '#md-note'};
 const tree = {
     getRow: () => ({ref: item}),
     _renderCell() {
@@ -34,6 +34,8 @@ assert.equal(title(), source);
 item.annotationType = 'note';
 item.hasTag = () => false;
 assert.equal(title(), source);
+item.getTags = () => []; // Markdown is on by default.
+assert.equal(title().replace(/ +/g, ' '), 'One · p. iv');
 restore();
 item.hasTag = () => true;
 assert.equal(title(), source);

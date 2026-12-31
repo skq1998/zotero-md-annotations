@@ -32,7 +32,7 @@ const mixed = '`typst: x^2` `typst: dv(f, x)`\n\n```typst\n' + wick + '```';
 assert.deepEqual(JSON.parse(scope.noteTypst(mixed)), ['$dv(f, x)$', wick]);
 const drawn = scope.noteHTML(mixed, JSON.stringify({[wick]: {key: 'KEY', width: 30, height: 20}}));
 assert.match(drawn, /<code>typst: dv\(f, x\)<\/code>/);
-assert.match(drawn, /<p><img data-attachment-key="KEY" width="30" height="20" alt="#import &quot;@preview/);
+assert.match(drawn, /<p><img data-attachment-key="KEY" width="30" height="20" alt="typst:\n#import &quot;@preview/);
 assert.doesNotMatch(convert(mixed), /<img/);
 
 // Annotations without the tag, failures and a stopped plugin leave Zotero's own result.
@@ -45,6 +45,7 @@ class Editor { async importImages() {} async _importImage(url) { stored.push(url
 const stored = [], editor = new Editor();
 const {importImages} = Editor.prototype;
 const restore = plugin.installNoteMath(utilities, Editor.prototype, {
+    markdownOn: tags => tags.some(tag => tag.name === '#md'),
     typstIn: text => [text, 'bad'],
     async draw(code) { if (code === 'bad') throw new Error('cannot draw'); return {url: 'data:' + code, width: 1, height: 1}; },
     convert() { throw new Error('broken'); }, quoteMarkdown: () => '', parseHTML: assert.fail, onError: e => errors.push(e.message)
@@ -62,6 +63,7 @@ assert.equal(errors.length, 1);
 
 async function pictures() {
     const again = plugin.installNoteMath(utilities, Editor.prototype, {
+        markdownOn: tags => tags.some(tag => tag.name === '#md'),
         typstIn: text => [text, 'bad'],
         async draw(code) { if (code === 'bad') throw new Error('cannot draw'); return {url: 'data:' + code, width: 1, height: 1}; },
         quoteMarkdown: () => '', onError: e => errors.push(e.message), convert(text, images) { throw new Error(JSON.stringify(images)); }
