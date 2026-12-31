@@ -956,20 +956,31 @@ var ZoteroMarkdownAnnotations = {
             // loader run on input. Plain editors never mount the CM extensions.
             const completionPref = 'extensions.zotero.mdAnnotations.completion.';
             let suite;
+            function loadCompletionRules() {
+                const scope = {};
+                Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', scope);
+                const rules = JSON.parse(Services.prefs.getStringPref(completionPref + 'rules', '{}'));
+                scope.LatexSuite.configure(rules.latex, rules.typst, rules.options);
+                return scope.LatexSuite;
+            }
             function completionRules() {
                 if (suite !== undefined) return suite;
                 suite = null;
                 if (!Services.prefs.getBoolPref(completionPref + 'enabled', false)) return null;
                 try {
-                    const scope = {};
-                    Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', scope);
-                    const rules = JSON.parse(Services.prefs.getStringPref(completionPref + 'rules', '{}'));
-                    scope.LatexSuite.configure(rules.latex, rules.typst, rules.options);
-                    suite = scope.LatexSuite;
+                    suite = loadCompletionRules();
                 } catch (error) {
                     logToFile('Math completion disabled: ' + error);
                 }
                 return suite;
+            }
+            function completionReference() {
+                try {
+                    const active = completionRules();
+                    return {enabled: !!active, ...(active || loadCompletionRules()).reference()};
+                } catch {
+                    return {enabled: false, latex: [], typst: []};
+                }
             }
             function updateCompletion() {
                 suite = undefined;
@@ -1697,6 +1708,7 @@ var ZoteroMarkdownAnnotations = {
                 }
                 const child = api.openNote(reader, annotation, {
                     panel,
+                    completionReference,
                     detach: () => openNoteWindow(reader, annotation, view),
                     url: 'resource://' + typstHost + '/note.xhtml',
                     diagnostics: (child, host, mode) => api.createDiagnostics(child, host, mode, {

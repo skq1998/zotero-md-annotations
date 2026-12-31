@@ -97,3 +97,19 @@ for (const prefix of ['~~~~js\n~~~\nfoo m', '    m', '> ~~~md\n$ x $\nm', '\x60\
     assert.equal(match(prefix, 'k'), undefined, prefix);
 assert.equal(match('~~~~js\n~~~~\nfoo m', 'k').text, '$$');
 console.log('Multiline TeX groups, escaped braces, Markdown fences, Typst comments, strings and raw text passed');
+
+const {reference} = context.LatexSuite;
+const saved = reference();
+assert.equal(saved.typst.find(r => r.trigger === 'pd').replacement, 'partial ');
+assert.ok(saved.latex.some(r => r.trigger === 'mk'));
+saved.latex.pop();
+assert.equal(reference().latex.length, saved.latex.length + 1);
+configure('zz z\nre:([a-z])check \\check{[[0]]}', 'zz #test ', {entry: false, subscript: false, accents: false});
+const list = reference();
+assert.ok(!list.latex.some(r => ['mk','x12','xhat','ff'].includes(r.trigger)));
+assert.equal(list.latex.at(-1).replacement, '\\check{[[0]]}');
+assert.equal(list.typst.at(-1).replacement, '#test ');
+assert.throws(() => configure('invalid'));
+assert.equal(match('$z','z').text, 'z');
+configure();
+console.log('On-demand reference reflects active options and custom rules without changing them');
