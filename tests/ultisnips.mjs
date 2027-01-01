@@ -151,3 +151,32 @@ assert.equal(rows.find(row => row.trigger === 'pmat').replacement, '\\begin{pmat
 assert.ok(rows.some(row => row.trigger === 'taylor + Tab'));
 compile(defaultRules.typst);
 console.log('UltiSnips blocks: flags, priorities, captures, nested fields, wrapping and migration passed');
+
+// A global Tab override must disarm the automatic default inside math.
+use('snippet ff "" i\nfoo\nendsnippet');
+init(); type('mkff');
+assert.equal(cursor(), '$ff|$');
+type('Tab');
+assert.equal(cursor(), '$foo|$');
+use('context "math()"\nsnippet qz "" i\n\\zeta \nendsnippet');
+init(); type('mkqz', 'Tab');
+assert.equal(cursor(), '$\\zeta|$');
+// Regex rules with no fixed ending and literals still tie in source order.
+const any = 'snippet "(qz|zz)" "" irA\nregex\nendsnippet';
+const fixed = 'snippet qz "" iA\nliteral\nendsnippet';
+for (const [source, expected] of [[any+'\n'+fixed,'literal'],[fixed+'\n'+any,'regex']]) {
+    use(source);
+    assert.equal(expand('$q', 'z'), expected);
+    assert.equal(expand('$z', 'z'), 'regex');
+}
+use();
+for (const prefix of ['正文 ', '价格 $10，正文 ', '\x60code ', '~~~js\n', '$\\text{', '~~~typst\n$ "', '$\\']) {
+    assert.equal(expand(prefix+'alph', 'a'), undefined, prefix);
+}
+for (const lang of ['latex','typst']) {
+    const saved = readSettings(JSON.stringify({[lang]:builtins[lang],options:{tabout:false}}));
+    assert.equal(saved[lang], '');
+    assert.equal(saved.options.tabout, false);
+    assert.deepEqual(plain(readSettings(JSON.stringify(saved))), plain(saved));
+}
+console.log('Tab overrides, wildcard precedence, mixed text and both legacy languages passed');
