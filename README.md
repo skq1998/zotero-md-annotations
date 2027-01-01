@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.3.0 · Zotero 11.x only
+## v1.3.1 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -58,7 +58,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 用指针工具选中后可以继续调整：
 
 - 虚线框四边的方形手柄调整整体范围。
-- 开头和结尾的圆形手柄切出首行、末行的缺口，拖动时左右位置连续跟随鼠标，松手后对齐到附近的文字边缘，优先词边，也能停在词中的字母上。矩形的圆形手柄在左上角和右下角，把它拖回角上即可去掉缺口。
+- 开头和结尾的圆形手柄切出首行、末行的缺口，拖动时上下左右都连续跟随鼠标，靠近一行中间时会停在这一行，松手后滑到附近的行和文字边缘，优先词边，也能停在词中的字母上。矩形的圆形手柄在左上角和右下角，把它拖回角上即可去掉缺口。
 
 其他说明：
 
@@ -71,17 +71,17 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 
 调整高亮范围时，空的原文保持为空，手写了公式的原文也不会被重新抓取的文字覆盖。
 
-To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles, or drag the round handles to cut the first and last line. Hold Alt to select text as usual.
+To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles, or drag the round handles to cut the first and last line. The ends follow the pointer and settle on the nearest line and word when released. Hold Alt to select text as usual.
 
 ### 高亮原文中的公式
 
 PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅读器侧栏展开批注后双击高亮原文，用 Zotero 自带的编辑把公式改写成 `$…$`、`$$…$$` 或 `` `typst: …` ``，点到别处即可看到渲染结果。侧栏、右侧分栏、独立窗口和文库右侧预览都会显示，无需打开评论。
 
-- 只对开启 Markdown 且原文中写有公式的高亮和下划线生效，其他摘录保持原样。
+- 不需要为批注开启 Markdown，只要高亮或下划线的原文中写有公式就会显示。其他摘录保持原样。
 - 插件只负责显示，不会改写原文。再次双击看到的仍是所写的源码。
 - 修改后的原文由 Zotero 保存和同步，导出批注、从批注创建笔记时使用的也是修改后的文本。
 
-To render formulas in highlighted text, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
+To render formulas in highlighted text, double-click the text in the reader sidebar, and write them as `$…$`. This works without turning on Markdown for the annotation. The add-on never changes the text itself.
 
 ### 条目标题中的公式
 
@@ -100,7 +100,7 @@ LaTeX formulas in item titles are shown rendered in the item list, reader tabs a
 - `$…$` 和 `$$…$$` 成为 Zotero 笔记的公式，点击即可编辑。标题、列表、粗体、表格等也会保留格式。
 - 笔记只支持 LaTeX。`` `typst: …` `` 和只含一条公式的 Typst 代码块会自动改写为 LaTeX。无法改写的内容，例如用 wicked 包画的 Wick 收缩，会以图片存入笔记。图片不能在笔记中编辑，并在笔记中独占一行，因此适合写成代码块。需要改动时请修改批注后重新拖入。
 - 编译失败、群组文库不允许保存文件，或直接复制到其他程序时，无法改写的 Typst 保留源码。
-- 高亮原文中写有公式时也会转换。Zotero 不允许引文中夹有公式，这样的引文会成为普通文字，仍可从后面的引用跳到该页。
+- 高亮原文中写有公式时也会转换，与是否开启 Markdown 无关。Zotero 不允许引文中夹有公式，这样的引文会成为普通文字，仍可从后面的引用跳到该页。
 - 转换只发生在加入笔记时。笔记和批注此后互不影响，停用插件后笔记中的公式仍会显示。已经在笔记中的源码不会改变。
 
 图片存为白底黑字的 PNG，导出和在其他设备上查看都不受影响。安装本插件时，深色模式的笔记中会自动反色显示，存储的图片不变。
@@ -315,6 +315,44 @@ The offline CodeMirror bundle and dependency licenses are included. Run `npm ci`
 - **KaTeX 数学公式支持**：支持 `$$ ... $$` 的 LaTeX 渲染，独创内存字体加载机制，完美绕过 Zotero 严格的 CSP 安全限制。
 - **自适应缩放同步**：内置智能的 `ResizeObserver` 雷达，打破 Zotero 官方底层的 CSS 尺寸死锁，让预览框可以像原生源码框一样自由缩放并撑开外框。
 
+## physics 常用命令 / physics commands
+
+`$…$`、`$$…$$` 和条目标题中的 LaTeX 公式可以直接使用 [physics](https://ctan.org/pkg/physics) 宏包的常用命令，写法与它和 [physics-patch](https://ctan.org/pkg/physics-patch) 相同，无需加载宏包。
+
+| 类别 | 命令 |
+| --- | --- |
+| 微分、导数 | `\dd{x}`、`\dv{f}{x}`、`\dv[2]{f}{x}`、`\pdv{f}{x}{y}`、`\fdv{F}{g}`、`\var{F}` |
+| 括号 | `\qty(…)`、`\qty[…]`、`\qty{…}`、`\abs{x}`、`\norm{x}`、`\eval{x}_0^1`、`\order{x^2}`、`\comm{A}{B}`、`\acomm{A}{B}`、`\pb{A}{B}` |
+| 狄拉克符号 | `\braket{a}{b}`、`\ip{a}{b}`、`\ketbra{a}{b}`、`\dyad{a}`、`\ev{A}{\psi}`、`\mel{n}{A}{m}` |
+| 矢量 | `\vb{a}`、`\va{a}`、`\vu{a}`、`\vdot`、`\cross`、`\grad`、`\divg`、`\curl`、`\laplacian` |
+| 矩阵、算符 | `\mqty(a&b\\c&d)`、`\pmqty{…}`、`\bmqty{…}`、`\mdet{…}`、`\smqty(…)`、`\tr`、`\Tr`、`\rank`、`\Res`、`\pv` |
+| 文字 | `\qq{if}`、`\qif`、`\qand`、`\qfor` 等 |
+
+- 批注保留你输入的源码。加入 Zotero 笔记时，这些命令会改写为标准 LaTeX，因为笔记不认识它们。
+- KaTeX 已有的命令不变：`\div` 仍是除号，散度用 `\divg`；`\braket{a|b}`、`\bra`、`\ket`、`\sin` 等照旧。
+- 你自己定义的同名命令优先。
+- 暂不支持 `\imat`、`\dmat`、`\xmat` 等自动生成矩阵的命令。Typst 公式请使用下面的 `physica` 包。
+
+Common commands of the LaTeX package physics work in dollar-delimited math and item titles without loading a package. They are rewritten as standard LaTeX when an annotation is added to a Zotero note. Commands that KaTeX already has keep their meaning, so `\div` is still the division sign and `\divg` is the divergence.
+
+## 自定义 LaTeX 命令 / Custom LaTeX commands
+
+在「设置 → Mathdown → 自定义 LaTeX 命令」中写下自己的命令，所有批注和条目标题的 LaTeX 公式都可以使用。可以从 `.tex` 文件中复制定义，保存后已打开的批注会立即更新。
+
+```latex
+\newcommand{\Hil}{\mathcal{H}}
+\newcommand{\avg}[1]{\left\langle #1 \right\rangle}
+\renewcommand{\vec}[1]{\boldsymbol{#1}}
+\DeclareMathOperator{\Var}{Var}
+```
+
+- 支持 `\newcommand`、`\renewcommand`、`\providecommand`（可带参数和一个默认值）、`\def`、`\let` 和 `\DeclareMathOperator`。用 `%` 写注释。其他内容会提示行号，不会保存。
+- 公式内部自己写的 `\newcommand` 只在这条公式中有效，并优先于设置中的同名命令。
+- 加入 Zotero 笔记时会展开为标准 LaTeX，停用插件后仍能显示。已有笔记不会随定义改变。
+- 定义仅保存在本机。在没有这些定义的设备上，批注中的自定义命令会显示为错误，请把定义一并复制过去。
+
+Define your own commands under Settings → Mathdown → Custom LaTeX commands and use them in LaTeX formulas in all annotations and item titles. You can paste definitions from a `.tex` file. They are stored on this device only and expanded to standard LaTeX when an annotation is added to a Zotero note.
+
 ## Typst 公式与包 / Typst and packages
 
 在同一条批注中，原有的 `$...$`、`$$...$$` 仍交给 KaTeX。行内 Typst 使用带反引号的 `` `typst: alpha^2 + beta^2` ``，无需再写美元符号。多行代码块使用完整的 Typst 语法，每块独立编译。
@@ -384,6 +422,13 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.3.1
+
+- 支持常用 physics 命令。在「设置 → Mathdown」中可定义全局 LaTeX 命令，保存后已打开的公式自动刷新。
+- 使用 KaTeX 内置字体修正重音位置，修复批注栏公式中 `\text` 文字和编号发灰的问题。
+- 高亮原文中的公式可独立于评论的 MD 开关渲染。过滤转义美元符号、普通代码和不完整的公式分隔符。
+- 区域高亮的首尾手柄可连续上下拖动，松手后吸附到文字。拖动时复用所在栏的行布局，并遵循系统的减少动态效果设置。
 
 ### v1.3.0
 

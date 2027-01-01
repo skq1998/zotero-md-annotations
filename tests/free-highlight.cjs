@@ -20,7 +20,7 @@ class Manager {
 }
 const manager = new Manager();
 const releaseText = ui.guardTypedText(manager, access);
-for (const [text, expected] of [['', ''], ['typed $x^2$', 'typed $x^2$'], ['captured', 'again']]) {
+for (const [text, expected] of [['', ''], ['typed $x^2$', 'typed $x^2$'], ['\\$x\\$', '\\$x\\$'], ['captured', 'again']]) {
     manager.items.set('A', {id: 'A', type: 'highlight', text});
     manager.updateAnnotations([{id: 'A', text: 'again', position: {}, sortIndex: '1'}]);
     assert.equal(manager.items.get('A').text, expected);
@@ -82,6 +82,50 @@ const page = ui.textRows([
     ...[200, 188, 176, 164, 148, 132].flatMap(y => line(glyphs('ffff gggg hhhh iiii jjjj', 240, y)))
 ]);
 assert.deepEqual(plain(ui.flowRects(page, [101, 166], [119, 134])).map(r => [r[0], r[2]]), [[100, 110], [150, 175], [100, 120]]);
+
+// While an end is dragged, a small move of the pointer changes the shape a little.
+{
+    const text = ui.textRows([200, 188, 176, 164, 152, 140].flatMap((y, i) =>
+        line(glyphs(['aaaa bbbb cccc dddd eeee', 'aaaa bbbb cccc dddd eeee', 'aaaa bbbb cccc'][i % 3], 100, y))));
+    assert.equal(ui.columnLines(text, text[0]), ui.columnLines(text, text[0]));
+    assert.notEqual(ui.columnLines(text, text[0]), ui.columnLines(text, text[1]));
+    const glide = (from, to) => plain(ui.glideRects(text, from, to));
+    const span = (rects, y) => rects.filter(r => r[1] < y && y <= r[3]).map(r => [r[0], r[2]])[0] || [0, 0];
+    const change = (a, b) => {
+        let area = 0;
+        for (let y = 120.03; y < 220; y += 0.1) {
+            const [l1, r1] = span(a, y), [l2, r2] = span(b, y);
+            area += 0.1 * (r1 - l1 + r2 - l2 - 2 * Math.max(0, Math.min(r1, r2) - Math.max(l1, l2)));
+        }
+        return area;
+    };
+    const lowest = rects => Math.min(...rects.map(r => r[1])), highest = rects => Math.max(...rects.map(r => r[3]));
+    for (const [from, x, first, last] of [[[101, 202], 140, 186, 130], [[101, 202], 99, 186, 130], [[218, 154], 130, 170, 215]]) {
+        const sign = Math.sign(last - first);
+        let before = glide(from, [x, first]);
+        for (let y = first; sign * (last - y) > 0; y += sign * 0.25) {
+            const now = glide(from, [x, y]);
+            assert.ok(now.length && now.every(r => r[2] > r[0] && r[3] > r[1]), JSON.stringify([y, now]));
+            assert.ok(ui.regionOf(now), 'not a region at ' + y + ' ' + JSON.stringify(now));
+            assert.ok(change(before, now) < 130, 'jump of ' + change(before, now) + ' at ' + y);
+            before = now;
+        }
+    }
+    // It moves between the lines, and rests on the shape that will be saved.
+    const saved = y => plain(ui.solidRects(ui.flowRects(text, [101, 202], [144.9, y])));
+    assert.deepEqual(glide([101, 202], [145, 178.6]), saved(178.6));
+    assert.deepEqual(glide([101, 202], [145, 179.8]), saved(178.6));
+    const half = lowest(glide([101, 202], [145, 172.6]));
+    assert.ok(half < lowest(saved(178.6)) - 4 && half > lowest(saved(166.6)) + 4);
+    assert.ok(highest(glide([218, 154], [130, 172.6])) > highest(glide([218, 154], [130, 166.6])) + 4);
+    // On the line that is held, it is a single rectangle. Headings of formulas have none.
+    assert.equal(glide([101, 202], [145, 203]).length, 1);
+    assert.equal(ui.glideRects(formula, [121, 185], [140, 172]), null);
+    // A free cut follows the pointer and falls between lines when it is released.
+    const box = {left: 100, bottom: 148, right: 220, top: 208, start: null, end: null};
+    assert.deepEqual(plain(ui.moveRegion(box, 'end', [150, 171], text, true).end), [150, 171]);
+    assert.notEqual(ui.moveRegion(box, 'end', [150, 171], text).end[1], 171);
+}
 
 const container = {style: {}};
 const listeners = {};
@@ -225,6 +269,45 @@ assert.deepEqual(pull([450, 300], [400, 320]), [[330, 360, 450, 380], [300, 320,
 assert.deepEqual(pull([300, 340], [440, 340]), [[330, 360, 450, 380], [327, 320, 450, 360], [327, 300, 400, 320]]);
 assert.deepEqual(pull([330, 360], [340, 200]), [[340, 320, 450, 380], [327, 300, 400, 320]]);
 assert.deepEqual(pull([340, 320], [320, 390]), [[327, 320, 450, 380], [327, 300, 400, 320]]);
+
+// A released cut slides to its place. A new drag or unchanged shape doesn't.
+{
+    const win = view._iframeWindow;
+    let time = 0;
+    win.performance = {now: () => time};
+    win.matchMedia = () => ({matches: false});
+    frames = [];
+    const shape = () => plain(view._getPageAnnotations(2).find(a => a.id === 'A').position.rects);
+    region.position = {pageIndex: 2, rects: [[90, 60, 190, 112]]};
+    view.action = actionOf(region, [190, 60]);
+    listeners.pointermove({at: [140, 81]});
+    nextFrame();
+    const dragged = plain(view.action.position.rects);
+    listeners.pointerup({at: [140, 81]});
+    // Not even one frame shows the final place first.
+    assert.deepEqual(shape(), dragged);
+    region.position = plain(view.action.position);
+    view.action = null;
+    assert.notDeepEqual(region.position.rects, dragged);
+    assert.deepEqual(shape(), dragged);
+    time = 40; nextFrame();
+    assert.notDeepEqual(shape(), dragged);
+    assert.notDeepEqual(shape(), region.position.rects);
+    time = 130; nextFrame();
+    assert.deepEqual(shape(), region.position.rects);
+    assert.equal(frames.filter(Boolean).length, 0);
+    const savedPosition = plain(region.position);
+    win.matchMedia = () => ({matches: true});
+    region.position = {pageIndex: 2, rects: [[90, 60, 190, 112]]};
+    view.action = actionOf(region, [190, 60]);
+    listeners.pointermove({at: [140, 81]});
+    nextFrame();
+    listeners.pointerup({at: [140, 81]});
+    assert.deepEqual(plain(view.action.position), savedPosition);
+    region.position = savedPosition;
+    assert.equal(frames.filter(Boolean).length, 0);
+    view.action = null;
+}
 
 // It is painted as one element with its corners cut out, and has six handles.
 const [paper] = view._pages, items = [];

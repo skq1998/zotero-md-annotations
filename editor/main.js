@@ -1,7 +1,7 @@
 import {Compartment} from '@codemirror/state';
 import {EditorView, GutterMarker, highlightActiveLineGutter, keymap, lineNumbers, lineNumberWidgetMarker, runScopeHandlers} from '@codemirror/view';
 import {insertNewlineAndIndent, defaultKeymap, history, historyKeymap} from '@codemirror/commands';
-import {preview, sourceMode, schedulePreview, refresh} from './preview.js';
+import {preview, sourceMode, schedulePreview, refresh, forgetFormulas} from './preview.js';
 import {continueList, writing} from './commands.js';
 import {completion, withCompletionHistory} from './snippets.js';
 import {snippetFeedback} from './snippet-feedback.js';
@@ -121,6 +121,7 @@ export function mount(parent, source, onChange, render, plain = false, probe, sh
             updateKeyboard = true;
             refreshInput();
         },
+        forgetFormulas: () => forgetFormulas(view),
         setCompletion(next) {
             suite = next;
             updateRules = true;

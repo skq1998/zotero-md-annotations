@@ -35,6 +35,7 @@ export function commandTree(state, field) {
 // CodeMirror keeps mounted widgets via eq(). Keep a small per-view pool for
 // completed widgets temporarily removed by selection or viewport changes.
 const pools = new WeakMap(), owners = new WeakMap();
+export const forgetFormulas = view => pools.get(view)?.clear();
 class Formula extends WidgetType {
     get key() { return (this.block ? 'B' : 'I') + this.source; }
     destroy(element) {
