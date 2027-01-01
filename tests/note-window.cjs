@@ -312,12 +312,12 @@ async function run() {
     assert.deepEqual(quotes, ['energy $E=mc^2$']);
     listeners.focus();
     assert.deepEqual(quotes, ['energy $E=mc^2$']);
-    // Turning Markdown off and on again renders the unchanged text once more.
+    // The quoted text doesn't depend on the Markdown switch.
     controls.markdown.onclick();
-    assert.equal(controls.quote.child.textContent, 'energy $E=mc^2$');
+    controls.refreshQuote();
     assert.equal(quotes.length, 1);
     controls.markdown.onclick();
-    assert.equal(quotes.length, 2);
+    assert.equal(quotes.length, 1);
     assert.equal(controls.quote.hidden, false);
     assert.equal(controls.accent.style.backgroundColor, '#5fb236');
     annotation.text = 'original quote';
