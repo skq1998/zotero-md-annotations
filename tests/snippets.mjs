@@ -7,7 +7,7 @@ import {EditorView, keymap} from '@codemirror/view';
 import {completion, ContextIndex, finishMirrors, snippetFields, withCompletionHistory} from '../editor/snippets.js';
 
 const scope = {};
-runInNewContext(readFileSync('lib/latex-suite.js','utf8'), scope);
+for (const file of ['default-rules.js', 'latex-suite.js']) runInNewContext(readFileSync('lib/' + file, 'utf8'), scope);
 const suite = scope.LatexSuite;
 const view = {
     plugin() { return view.index; },

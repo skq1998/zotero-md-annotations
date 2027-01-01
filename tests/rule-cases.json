@@ -1,0 +1,16 @@
+{
+  "latex": [
+    ["RR", "\\mathbb{R}"], ["inn", "\\in "], ["ff", "\\frac{}{}"], ["3rt", "\\sqrt[3]{}"], ["@a", "\\alpha "],
+    ["alpha", "\\alpha "], ["\\alpha", "\\alpha"], ["beta", "\\beta "], ["varphi", "\\varphi "], ["eps\t", "\\epsilon "], ["epsilon", "\\epsilon "],
+    ["max", "\\max "], ["\\max", "\\max"], ["argmin", "\\operatorname*{arg\\,min} "], ["arcsin", "\\arcsin "], ["tr\t", "\\operatorname{tr}"],
+    ["kii", "k_{i}"], ["Tjj", "T_{j}"], ["iiint", "\\iiint_{} "], ["xup3", "x_{u+3}"], ["xp1", "x_{n+1}"], ["\\limsup2", "\\limsup 2"],
+    ["Atp", "A^\\top "], ["Lscr", "\\mathscr{L}"], ["diff\t", "\\frac{\\mathrm{d}y}{\\mathrm{d}x} "], ["iff", "\\iff "],
+    ["lrp", "\\left(  \\right) "], ["set", "\\{\\}"], ["case", "\\begin{cases}  \\end{cases}"], ["notin", "\\notin "],
+    ["iid", "\\overset{\\text{i.i.d.}}{\\sim} "], ["range", "i = 1, \\ldots, n"], ["≤", "\\leq "]
+  ],
+  "typst": [
+    ["inn", "in "], ["ff", "frac(, )"], ["3rt", "root(3, )"], ["@a", "alpha "], ["alpha", "alpha"], ["notin", "in.not "],
+    ["kii", "k_i"], ["xup3", "x_(u+3)"], ["Atp", "A^top "], ["argmin", "op(\"arg min\", limits: #true) "], ["tr\t", "op(\"tr\")"],
+    ["diff\t", "frac(dif y, dif x) "], ["lrp", "lr((  )) "], ["case", "cases()"], ["range", "i = 1, dots, n"]
+  ]
+}

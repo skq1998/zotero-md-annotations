@@ -8,7 +8,7 @@ import {completion, ContextIndex, snippetFields} from '../editor/snippets.js';
 import {fieldClass, snippetFeedback} from '../editor/snippet-feedback.js';
 
 const scope = {};
-runInNewContext(readFileSync('lib/latex-suite.js', 'utf8'), scope);
+for (const file of ['default-rules.js', 'latex-suite.js']) runInNewContext(readFileSync('lib/' + file, 'utf8'), scope);
 const index = new ContextIndex();
 const view = {
     plugin: () => index,

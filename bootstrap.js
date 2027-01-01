@@ -982,7 +982,8 @@ var ZoteroMarkdownAnnotations = {
             let suite;
             function loadCompletionRules() {
                 const scope = {};
-                Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', scope);
+                for (const file of ['default-rules.js', 'latex-suite.js'])
+                    Services.scriptloader.loadSubScript(rootURI + 'lib/' + file, scope);
                 const rules = scope.LatexSuite.readSettings(Services.prefs.getStringPref(completionPref + 'rules', '{}'));
                 scope.LatexSuite.customize(rules);
                 return scope.LatexSuite;
@@ -2605,7 +2606,7 @@ function startup(data, reason) {
     Zotero.PreferencePanes.register({
         pluginID: data.id, id: 'mathdown-completion', label: 'Mathdown',
         src: 'lib/snippets/preferences.xhtml',
-        scripts: ['lib/strings.js', 'lib/latex-suite.js', 'lib/snippets/preferences.js']
+        scripts: ['lib/strings.js', 'lib/default-rules.js', 'lib/latex-suite.js', 'lib/snippets/preferences.js']
     }).catch(error => logToFile('Mathdown preferences: ' + error));
     Zotero.Reader.registerEventListener('createColorContextMenu', addFreeHighlightItem, data.id);
     connectNotes(data.rootURI);
