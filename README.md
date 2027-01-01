@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.2.1-beta.1 · Zotero 11.x only
+## v1.2.1 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -318,9 +318,12 @@ Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. 
 
 ## Changelog / 更新日志
 
-### v1.2.1-beta.1
+### v1.2.1
 
-- Markdown 批注的光标进入公式时自动切换到英文输入，离开后恢复原输入法。支持 Linux、macOS 和 Windows，可以单独关闭。
+- 在 Markdown 批注中，光标进入 LaTeX 或 Typst 公式时自动切换到英文输入，回到正文或离开编辑器时恢复原输入法。这个功能默认开启，可在「设置 → Mathdown」单独关闭。
+- 支持 Linux 的 Fcitx 和 IBus、macOS 的 ASCII 输入源及 Windows 的英文键盘。只有中文输入法的 Windows 系统会尝试使用输入法自带的半角英文模式。
+- 在 LaTeX 文本参数、Typst 字符串和注释中保留正文输入法。中文组词时等待候选词确认，避免打断输入。
+- 修复金额和公式同一行时可能误触发补全、影响下一行公式识别的问题。
 
 ### v1.2.0
 
