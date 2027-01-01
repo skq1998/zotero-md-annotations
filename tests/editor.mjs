@@ -211,7 +211,7 @@ console.log('Formatted opening, bullets, lists, emphasis keys and wrapping passe
 
 // A Chinese input method types yen signs. Two start a formula, four a display formula.
 const scope = {};
-runInNewContext(readFileSync('lib/latex-suite.js', 'utf8'), scope);
+for (const file of ['default-rules.js', 'latex-suite.js']) runInNewContext(readFileSync('lib/' + file, 'utf8'), scope);
 const yen = (text, source = false) => press(text.replace('|', ''), view => {
     if (source) view.dispatch({effects: sourceMode.of(true)});
     const spec = yenMath(view.state, scope.LatexSuite, new ContextIndex());

@@ -27,6 +27,9 @@
     #md-snippets .md-body { padding: 0 14px 14px; }
     #md-snippets .md-body p { margin: 0 0 8px; }
     #md-snippets .md-syntax { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 4px 14px; margin: 0 0 14px; }
+    #md-snippets #md-syntax { margin: 0 0 14px; }
+    #md-snippets pre { margin: 6px 0 10px; padding: 8px 10px; border-radius: 5px; background: color-mix(in srgb, currentColor 6%, transparent); font: 13px/1.5 monospace; white-space: pre-wrap; user-select: text; }
+    #md-snippets .md-lang details + details { margin-top: 6px; }
     #md-snippets .md-syntax dd { margin: 0; color: var(--md-quiet); }
     #md-snippets .md-lang { margin: 0 -14px; padding: 12px 14px; border-top: 1px solid var(--md-line); }
     #md-snippets .md-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -83,24 +86,45 @@
   <details id="md-rules" class="md-panel">
     <summary><strong>快捷词规则</strong><span id="md-rules-state" class="md-state"></span></summary>
     <div class="md-body">
-      <dl class="md-syntax">
-        <dt><code>RR \mathbb{R}</code></dt><dd>每行一条：触发词、空格、替换内容。</dd>
-        <dt><code>$0 $1 $2</code></dt><dd>按 Tab 依次到达的位置。把编号最大的放在末尾，用来退出。</dd>
-        <dt><code>&#36;{0:n}</code></dt><dd>带默认值的位置。其他 $0 会跟着它一起改。</dd>
-        <dt><code>re:([a-z])check</code></dt><dd>用正则匹配。[[0]] 代表第一个括号里的内容。</dd>
-      </dl>
+      <p>这里只写你自己的规则，默认规则照常生效。写法与 UltiSnips 相同，可以直接粘贴现成的规则。规则里的代码不会运行。</p>
+      <details id="md-syntax">
+        <summary>规则写法</summary>
+        <pre>context "math()"
+snippet mat "matrix" wA
+\begin{pmatrix} $1 \end{pmatrix}$0
+endsnippet</pre>
+        <dl class="md-syntax">
+          <dt><code>A</code></dt><dd>打完就展开。不写则按 Tab 展开。</dd>
+          <dt><code>i</code></dt><dd>前面可以紧挨字母。</dd>
+          <dt><code>w</code></dt><dd>前面不能是字母或数字。</dd>
+          <dt><code>b</code></dt><dd>只在行首生效。</dd>
+          <dt><code>r</code></dt><dd>触发词是正则，写在引号里。</dd>
+          <dt><code>context "math()"</code></dt><dd>只在公式里生效。不写则正文里也生效。</dd>
+          <dt><code>priority 10</code></dt><dd>同时匹配时，数字大的优先。</dd>
+          <dt><code>$1 $2 $0</code></dt><dd>按 Tab 依次到达的位置，$0 是最后一处。</dd>
+          <dt><code>&#36;{1:n}</code></dt><dd>带默认值的位置。其他 $1 会跟着它一起改。</dd>
+          <dt><code>&#36;{VISUAL}</code></dt><dd>选中文字后输入触发词，文字会放到这里。</dd>
+          <dt><code>RR \mathbb{R}</code></dt><dd>简写：触发词、空格、替换内容。只在公式里生效，打完就展开，Tab 从 $0 开始。</dd>
+          <dt><code>clearsnippets sum</code></dt><dd>关掉一条默认规则。同名的规则会替换默认规则。</dd>
+          <dt><code># …</code></dt><dd>注释。</dd>
+        </dl>
+      </details>
       <section class="md-lang" aria-labelledby="md-latex-name">
         <div class="md-tools">
           <span><strong><label id="md-latex-name" for="md-latex">LaTeX</label></strong><span id="md-latex-state" class="md-state"></span></span>
           <span class="md-buttons">
             <button id="md-discard-latex" type="button" aria-describedby="md-latex-name">放弃修改</button>
-            <button id="md-reset-latex" type="button">填入默认 LaTeX 规则</button>
+            <button id="md-reset-latex" type="button" aria-describedby="md-latex-name">恢复默认</button>
           </span>
         </div>
-        <textarea id="md-latex" rows="8" spellcheck="false" wrap="off"></textarea>
+        <textarea id="md-latex" rows="8" spellcheck="false" wrap="off" placeholder="Var \operatorname{Var}"></textarea>
         <details>
           <summary>LaTeX 常用例子</summary>
           <ul id="md-latex-examples" class="md-examples"></ul>
+        </details>
+        <details>
+          <summary>查看默认 LaTeX 规则</summary>
+          <textarea id="md-latex-defaults" rows="10" readonly="readonly" spellcheck="false" wrap="off" aria-label="查看默认 LaTeX 规则"></textarea>
         </details>
       </section>
       <section class="md-lang" aria-labelledby="md-typst-name">
@@ -108,13 +132,17 @@
           <span><strong><label id="md-typst-name" for="md-typst">Typst</label></strong><span id="md-typst-state" class="md-state"></span></span>
           <span class="md-buttons">
             <button id="md-discard-typst" type="button" aria-describedby="md-typst-name">放弃修改</button>
-            <button id="md-reset-typst" type="button">填入默认 Typst 规则</button>
+            <button id="md-reset-typst" type="button" aria-describedby="md-typst-name">恢复默认</button>
           </span>
         </div>
-        <textarea id="md-typst" rows="6" spellcheck="false" wrap="off"></textarea>
+        <textarea id="md-typst" rows="6" spellcheck="false" wrap="off" placeholder="Var op(&quot;Var&quot;)"></textarea>
         <details>
           <summary>Typst 常用例子</summary>
           <ul id="md-typst-examples" class="md-examples"></ul>
+        </details>
+        <details>
+          <summary>查看默认 Typst 规则</summary>
+          <textarea id="md-typst-defaults" rows="10" readonly="readonly" spellcheck="false" wrap="off" aria-label="查看默认 Typst 规则"></textarea>
         </details>
       </section>
       <div class="md-save">

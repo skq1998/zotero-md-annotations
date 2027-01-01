@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const context = {};
-vm.runInNewContext(fs.readFileSync(path.join(process.argv[2], 'lib/latex-suite.js'), 'utf8'), context);
+for (const file of ['default-rules.js', 'latex-suite.js'])
+    vm.runInNewContext(fs.readFileSync(path.join(process.argv[2], 'lib', file), 'utf8'), context);
 const { match, configure, compile, builtins } = context.LatexSuite;
 assert.equal(match('$$\nx', 'a'), undefined);
 assert.equal(match('$$\nx@', 'a').text, '\\alpha ');
@@ -127,7 +128,7 @@ console.log('On-demand reference reflects active options and custom rules withou
 const {readSettings, matchYen} = context.LatexSuite;
 for (const raw of ['null', '[]', 'broken', '{"latex":3}', '{"typst":false}', '{"options":null}',
     '{"options":{"subscript":"false"}}']) assert.throws(() => readSettings(raw));
-assert.equal(readSettings('{"latex":"","options":{"entry":false}}').latex, '');
+assert.equal(readSettings('{"version":2,"latex":"","options":{"entry":false}}').latex, '');
 const disabled = {entry:false, subscript:false, accents:false, sizing:false, fraction:false, tabout:false};
 configure(undefined, undefined, disabled);
 for (const [prefix, key, after] of [['m','k'], ['d','m'], ['$x','1'], ['$xha','t'], ['$a','/'],
