@@ -33,5 +33,6 @@ for (const file of ['lib/note.xhtml', 'lib/snippets/preferences.xhtml']) {
     for (const [, text] of page.matchAll(/>([^<>]+)</g)) check(text.trim());
     for (const [, text] of page.matchAll(/(?:title|aria-label|placeholder)="([^"]+)"/g)) check(text);
 }
+for (const [, text] of read('lib/physics.js').matchAll(/fail\('((?:[^'\\]|\\.)*)'\)/g)) check(text.replaceAll('\\\\', '\\'));
 assert.deepEqual([...missing], []);
 console.log('English interface text is complete');

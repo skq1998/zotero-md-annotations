@@ -151,4 +151,20 @@ endsnippet</pre>
       </div>
     </div>
   </details>
+  <details id="md-macros-panel" class="md-panel">
+    <summary><strong>自定义 LaTeX 命令</strong><span id="md-macros-state" class="md-state"></span></summary>
+    <div class="md-body">
+      <p>所有批注和条目标题中的 LaTeX 公式都可以使用这些命令，与是否启用公式补全无关。可以从 .tex 文件中复制定义。加入 Zotero 笔记时会展开为标准 LaTeX。</p>
+      <pre>\newcommand{\Hil}{\mathcal{H}}
+\newcommand{\avg}[1]{\left\langle #1 \right\rangle}
+\renewcommand{\vec}[1]{\boldsymbol{#1}}
+\DeclareMathOperator{\Var}{Var}</pre>
+      <textarea id="md-macros" rows="8" spellcheck="false" wrap="off" aria-label="自定义 LaTeX 命令"></textarea>
+      <div class="md-save">
+        <button id="md-macros-apply" type="button">保存命令</button>
+        <button id="md-macros-discard" type="button">放弃修改</button>
+        <span id="md-macros-report" role="status" aria-live="polite">设置仅保存在本机</span>
+      </div>
+    </div>
+  </details>
 </div>
