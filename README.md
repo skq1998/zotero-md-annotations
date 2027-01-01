@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.2.0 · Zotero 11.x only
+## v1.2.1-beta.1 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -155,6 +155,24 @@ PDF 小窗不显示行号。独立窗口右上方的行号图标可以显示或�
 
 中文输入法组词期间暂停自动提交和即时预览刷新，确认输入后再恢复。普通连续输入合并预览更新，完成公式或移动光标会优先刷新。仅源码模式跳过 Markdown 解析。草稿和渲染结果均不写入额外的本地缓存文件。
 
+### 公式输入法 / Input method in math
+
+在 Markdown 批注里，点击已渲染的公式，或用方向键把光标移入公式，就能直接输入英文字母。移回正文或离开编辑器时恢复原输入法。**默认开启**，可以在 **设置 → Mathdown → 进入公式时自动切换到英文输入** 关闭。这个开关独立于公式补全。
+
+例如，使用中文输入法编辑 `波函数 $\psi$ 的演化`，光标进入两个 `$` 之间时切换到英文，移到右侧的「的」字前恢复中文。手动更换输入源后，退出公式时会保留新的选择。
+
+- 适用于弹窗、左侧批注栏、右侧分栏和独立窗口的即时预览与源码模式。支持 LaTeX 行内与独立公式、行内 Typst 和 Typst 代码块的数学区。
+- 普通文本批注、只读预览、一般代码、LaTeX 的 `\text{…}`、Typst 的字符串及注释保持原输入法。中文组词时等待候选词确认。
+- 设置只保存在本机。输入法切换不写入批注，不向系统命令传递批注内容。系统没有可用接口时仍可手动切换。
+
+| 系统 | 使用的输入源 |
+| --- | --- |
+| Linux | Fcitx 5 或 Fcitx 4 暂时关闭输入法，使用当前组的默认键盘。IBus 使用 `xkb:us::eng`。Zotero 需要能运行对应的 `fcitx5-remote`、`fcitx-remote` 或 `ibus`，沙盒安装的 Zotero 可能无法访问这些工具。 |
+| macOS | 由系统选择最近用过的、支持 ASCII 的输入源，例如 ABC。 |
+| Windows | 优先使用已安装的英文键盘。只有中文输入法时，尝试通过系统 IMM 接口切换到半角英文。部分输入法不支持这一操作，可在系统中添加英文键盘。 |
+
+Mathdown temporarily switches to Latin input in LaTeX and Typst math and restores the previous input method when you leave. This is on by default and independent of snippet expansion. Turn it off under **Settings → Mathdown → Switch to Latin input in math**. Linux needs a working Fcitx 5, Fcitx 4 or IBus command in Zotero's PATH. On Windows, add an English keyboard if your IME does not support switching modes. On macOS, enable an ASCII-capable input source such as ABC.
+
 ### 公式补全 / Math completion
 
 **默认关闭**。先将一条批注切换到 Markdown。在 **设置 → Mathdown** 开启公式补全，或在右侧分栏、独立窗口点标题栏的 **√x**。此开关对批注弹窗、左侧批注栏、右侧分栏和独立窗口的 Markdown 编辑器一起生效。普通文本、只读预览和输入法组词期间不展开快捷词。
@@ -212,7 +230,7 @@ parn \frac{\partial^{${0:n}} ${1:y}}{\partial ${2:x}^{$0}}$3
 
 The offline CodeMirror bundle and dependency licenses are included. Run `npm ci` once, then `npm test` to rebuild the editor, package the XPI and run the offline tests with Node.js and Python 3. Use `python3 -B tests/check.py` to verify an existing build without repackaging it. The [latest stable release](https://github.com/skq1998/zotero-md-annotations/releases/latest) has a separate download.
 
-在 Linux 上可运行 `python3 -B tests/zotero11.py /path/to/zotero` 实测已构建的 XPI。脚本启动独立的 Zotero 11 进程，使用临时配置、空资料库和生成的 PDF，检查补全默认关闭、分栏开关、联动占位符、中文组词、Tab 跳转、自动保存和预览后的数据库源码。完成后自动清理临时目录。其他平台的手动检查见 [批注回归测试](tests/popup.md)。
+在 Linux 上可运行 `python3 -B tests/zotero11.py /path/to/zotero` 实测已构建的 XPI。脚本启动独立的 Zotero 11 进程，使用临时配置、空资料库和生成的 PDF，检查输入法切换、分栏开关、联动占位符、中文组词、Tab 跳转、自动保存和预览后的数据库源码。测试会模拟输入法命令，避免改动桌面的实际输入源。可在命令末尾追加 `fcitx5-remote`（默认）、`fcitx-remote` 或 `ibus`。完成后自动清理临时目录。各平台的手动检查见 [批注回归测试](tests/popup.md)。
 
 ## ⚠️ Maintenance Notice / 维护须知
 
@@ -299,6 +317,10 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.2.1-beta.1
+
+- Markdown 批注的光标进入公式时自动切换到英文输入，离开后恢复原输入法。支持 Linux、macOS 和 Windows，可以单独关闭。
 
 ### v1.2.0
 

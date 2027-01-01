@@ -151,7 +151,7 @@ export class ContextIndex {
         return this.lines[line.number - 1];
     }
 }
-const contextIndex = ViewPlugin.fromClass(ContextIndex);
+export const contextIndex = ViewPlugin.fromClass(ContextIndex);
 
 // Apply the rewrite after composition so one undo recovers the original input.
 export function yenMath(state, suite, index) {

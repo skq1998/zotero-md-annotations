@@ -18,6 +18,12 @@ for (const prefix of ['text', '$x$', '\\$5', '$\\text{', '\x60$', '$$ a $$', '$x
 assert.equal(match('$\\su', 'm'), undefined);
 assert.equal(match('$x', '', '}{').jump, 2);
 assert.equal(match('$@', 'a', '$').text, '\\alpha');
+assert.equal(match('价格 $10，正文 @', 'a'), undefined);
+assert.equal(match('价格 $10，公式 $@', 'a', '$').text, '\\alpha');
+assert.equal(match('价格 $10，公式 m', 'k').text, '$$');
+assert.equal(match('价格 $10，公式 $1', '/', '$').text, '\\frac{1}{}');
+assert.equal(match('$1', '/').text, '\\frac{1}{}');
+assert.equal(context.LatexSuite.matchYen('价格 $10，公式 ￥￥', '').text, '$$');
 assert.equal(match('$\\alpha ', '$').remove, 1);
 assert.equal(match('$ke', 't').text, '\\lvert \\rangle');
 assert.equal(match('\x60typst: @', 'a').text, 'alpha ');
