@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.3.0-beta.1 · Zotero 11.x only
+## v1.3.0 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -385,11 +385,11 @@ Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. 
 
 ## Changelog / 更新日志
 
-### v1.3.0-beta.1
+### v1.3.0
 
 - 从 skq-snippet 打包 LaTeX 和 Typst 规则，离线可用。支持 UltiSnips 格式的常用语法、嵌套占位符和选区替换。
 - 自定义规则叠加在默认规则上。同名规则可改成按 Tab 展开，Tab 优先展开触发词，再跳到下一个字段。
-- 自动转换旧配置。保存新版规则后，v1.2.1 无法读取新增的块语法，试用前建议复制自己的规则。
+- 自动转换旧配置。保存新版规则后，v1.2.1 无法读取新增的块语法，回退前建议复制自己的规则。
 - 按触发键筛选候选规则，避免在普通正文中遍历所有公式快捷词。
 
 ### v1.2.1
