@@ -662,7 +662,6 @@ var ZoteroMarkdownAnnotations = {
                 item-pane-header .title:not(:focus-within):has(> .md-title) > editable-text {
                     position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; overflow: hidden; }
                 item-pane-header .title:focus-within > .md-title { display: none; }
-                .katex { font-family: "Cambria Math", "Latin Modern Math", serif !important; font-size: 1.1em; }
                 
                 .md-typst { overflow-x: auto; margin: 0.3em 0; }
                 pre.md-typst { text-align: center; }
