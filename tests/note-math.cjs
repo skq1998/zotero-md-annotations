@@ -78,6 +78,21 @@ async function pictures() {
     await Object.assign(new Editor(), {_filesReadOnly: true}).importImages(tagged);
     assert.equal(stored.length, 1);
     again();
+
+    // A formula in the quoted text converts without the tag, the comment does not.
+    const seen = [], drawn = [];
+    const quotesOnly = plugin.installNoteMath(utilities, Editor.prototype, {
+        markdownOn: tags => tags.some(tag => tag.name === '#md'), typstIn: text => [text],
+        async draw(code) { drawn.push(code); return {url: 'data:', width: 1, height: 1}; },
+        quoteMarkdown: text => text.includes('$') ? text : '', onError() {},
+        convert(text) { seen.push(text); throw new Error('stop'); }
+    });
+    const typed = [{comment: '$c$', text: 'so $q$', tags: []}, {comment: '$c$', text: 'plain', tags: []}];
+    await editor.importImages(typed);
+    utilities.serializeAnnotations(typed);
+    assert.deepEqual(drawn, ['so $q$']);
+    assert.deepEqual(seen, ['so $q$']);
+    quotesOnly();
     assert.equal(Editor.prototype.importImages, importImages);
 }
 pictures().then(() => console.log('Notes receive native formulas'));

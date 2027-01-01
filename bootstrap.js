@@ -416,7 +416,7 @@ var ZoteroMarkdownAnnotations = {
                     resize: none !important; overflow-wrap: anywhere;
                 }
                 /* Zotero's own field reserves this space for the colored bar. */
-                .text .my-markdown-rendered-view.md-quote { padding: 3px 8px 3px 16px; }
+                .preview .text .editor .my-markdown-rendered-view.md-quote { padding: 3px 8px 3px 16px; }
                 annotation-row .my-markdown-rendered-view.md-quote { padding: 0 !important; }
                 /* Typst images are black. Match Zotero's gray quote text. */
                 :is(.text, .quote, #quote) .md-quote .md-typst img { opacity: 0.55; }
@@ -863,8 +863,8 @@ var ZoteroMarkdownAnnotations = {
                 const annotation = reader?._internalReader?._annotationManager?._getAnnotationByID(node.id);
                 // Refresh the matching editor even when the sidebar retains focus.
                 if (annotation) quoteRefresh.get(reader.itemID + ':' + node.id)?.();
-                const enabled = annotation && ui.markdownOn(annotation.tags, annotation.comment);
-                const source = enabled ? ui.quoteMarkdown(annotation.text) : '';
+                // A typed formula is enough. The MD switch only concerns the comment.
+                const source = annotation ? ui.quoteMarkdown(annotation.text) : '';
                 if (old?.dataset.source === source) return;
                 old?.remove();
                 revisions.delete(node);
@@ -879,7 +879,7 @@ var ZoteroMarkdownAnnotations = {
                 if (!quote) return;
                 const annotation = row.annotation;
                 const old = quote.querySelector(':scope > .md-quote');
-                const source = annotation?.getTags && ui.itemMarkdownOn(annotation) ? ui.quoteMarkdown(annotation.annotationText) : '';
+                const source = annotation?.isAnnotation?.() ? ui.quoteMarkdown(annotation.annotationText) : '';
                 if (old?.dataset.source === source || (!old && !source)) return;
                 revisions.delete(quote);
                 old?.remove();

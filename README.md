@@ -77,11 +77,11 @@ To highlight without selecting text, pick the highlight tool, open its color men
 
 PDF 只保存字符，摘录里的公式常会丢掉上下标和分式。在阅读器侧栏展开批注后双击高亮原文，用 Zotero 自带的编辑把公式改写成 `$…$`、`$$…$$` 或 `` `typst: …` ``，点到别处即可看到渲染结果。侧栏、右侧分栏、独立窗口和文库右侧预览都会显示，无需打开评论。
 
-- 只对开启 Markdown 且原文中写有公式的高亮和下划线生效，其他摘录保持原样。
+- 不需要为批注开启 Markdown，只要高亮或下划线的原文中写有公式就会显示。其他摘录保持原样。
 - 插件只负责显示，不会改写原文。再次双击看到的仍是所写的源码。
 - 修改后的原文由 Zotero 保存和同步，导出批注、从批注创建笔记时使用的也是修改后的文本。
 
-To render formulas in highlighted text, double-click the text in the reader sidebar, and write them as `$…$`. The add-on never changes the text itself.
+To render formulas in highlighted text, double-click the text in the reader sidebar, and write them as `$…$`. This works without turning on Markdown for the annotation. The add-on never changes the text itself.
 
 ### 条目标题中的公式
 
@@ -100,7 +100,7 @@ LaTeX formulas in item titles are shown rendered in the item list, reader tabs a
 - `$…$` 和 `$$…$$` 成为 Zotero 笔记的公式，点击即可编辑。标题、列表、粗体、表格等也会保留格式。
 - 笔记只支持 LaTeX。`` `typst: …` `` 和只含一条公式的 Typst 代码块会自动改写为 LaTeX。无法改写的内容，例如用 wicked 包画的 Wick 收缩，会以图片存入笔记。图片不能在笔记中编辑，并在笔记中独占一行，因此适合写成代码块。需要改动时请修改批注后重新拖入。
 - 编译失败、群组文库不允许保存文件，或直接复制到其他程序时，无法改写的 Typst 保留源码。
-- 高亮原文中写有公式时也会转换。Zotero 不允许引文中夹有公式，这样的引文会成为普通文字，仍可从后面的引用跳到该页。
+- 高亮原文中写有公式时也会转换，与是否开启 Markdown 无关。Zotero 不允许引文中夹有公式，这样的引文会成为普通文字，仍可从后面的引用跳到该页。
 - 转换只发生在加入笔记时。笔记和批注此后互不影响，停用插件后笔记中的公式仍会显示。已经在笔记中的源码不会改变。
 
 图片存为白底黑字的 PNG，导出和在其他设备上查看都不受影响。安装本插件时，深色模式的笔记中会自动反色显示，存储的图片不变。
