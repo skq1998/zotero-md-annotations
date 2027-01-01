@@ -101,7 +101,7 @@ assert.deepEqual(plain(ui.flowRects(page, [101, 166], [119, 134])).map(r => [r[0
     const box = region => [region.left, region.bottom, region.right, region.top];
     const whole = plain(ui.regionOf(plain(ui.solidRects(ui.flowRects(text, [126, 202], [144.9, 142])))));
     assert.deepEqual(box(whole), [100, 137.6, 220, 207.6]);
-    const drag = (region, handle, to, dragging) => plain(ui.moveRegion(region, handle, to, text, dragging));
+    const drag = (region, handle, to, dragging, free) => plain(ui.moveRegion(region, handle, to, text, dragging, free));
     for (const [handle, from, to] of [['end', [145, 150], [145, 230]], ['end', [80, 170], [260, 170]], ['start', [125, 196], [125, 100]],
         ['start', [80, 180], [260, 180]], ['bottom', [160, 120], [160, 215]], ['top', [160, 215], [160, 130]], ['left', [80, 0], [230, 0]]]) {
         let before = plain(ui.regionRects(drag(whole, handle, from, true)));
@@ -126,7 +126,22 @@ assert.deepEqual(plain(ui.flowRects(page, [101, 166], [119, 134])).map(r => [r[0
     assert.deepEqual(drag(whole, 'end', [143, 150], true).end, [143, 150]);
     // Back in its corner, the cut is gone. One line stays below the start.
     assert.equal(drag(whole, 'end', [300, 142]).end, null);
-    assert.equal(drag(whole, 'end', [145, 100]).end, null);
+    // At the lower side it still cuts the last line, also when it starts in the corner.
+    assert.deepEqual(drag(whole, 'end', [145, 100]).end, [145, 148.6]);
+    for (const free of [false, true]) {
+        assert.deepEqual(drag({...whole, end: null}, 'end', [207, 137.6], true, free).end, [207, 148.6]);
+        assert.deepEqual(drag({...whole, start: null}, 'start', [113, 207.6], true, free).start, [113, 196.6]);
+    }
+    assert.deepEqual(drag({...whole, end: null}, 'end', [143, 137.6]).end, [145, 148.6]);
+    // With Ctrl, every handle stays where it is released.
+    for (const dragging of [false, true]) {
+        assert.deepEqual(drag(whole, 'end', [143.3, 151.2], dragging, true).end, [143.3, 151.2]);
+        assert.deepEqual(drag(whole, 'end', [143.3, 143], dragging, true).end, [143.3, 143]);
+        assert.deepEqual(drag(whole, 'start', [122.2, 199], dragging, true).start, [122.2, 199]);
+        for (const [handle, to] of [['left', [98, 0]], ['right', [221.5, 0]], ['top', [0, 209.3]], ['bottom', [0, 136.1]]])
+            assert.equal(drag(whole, handle, to, dragging, true)[handle], to.find(Boolean));
+    }
+    assert.deepEqual(box(drag(whole, 'end', [500, 20], false, true)), box(whole));
     assert.deepEqual(drag({...whole, end: null}, 'start', [126, 139]).start, [125, 148.6]);
     // The lower side settles at a line and takes the cut along.
     const shorter = drag(whole, 'bottom', [160, 152]);
@@ -285,6 +300,15 @@ assert.deepEqual(pull([300, 340], [440, 340]), [[330, 360, 450, 380], [327, 320,
 assert.deepEqual(pull([330, 360], [340, 200]), [[340, 320, 450, 380], [327, 300, 400, 320]]);
 assert.deepEqual(pull([340, 320], [320, 390]), [[327, 320, 450, 380], [327, 300, 400, 320]]);
 
+// The key counts when the button is released.
+for (const [held, moved] of [[{ctrlKey: true}, true], [{metaKey: true}, true], [{shiftKey: true}, false], [{}, false]]) {
+    const spot = {...region, position: {pageIndex: 2, rects: [[100, 73.6, 170, 107.6]]}};
+    view.action = actionOf(spot, [170, 73.6]);
+    listeners.pointermove({at: [113, 86], ctrlKey: !moved});
+    listeners.pointerup({at: [113, 86], ...held});
+    assert.equal(view.action.position.rects.at(-1)[2], moved ? 113 : 115);
+    view.action = null;
+}
 // Cuts that meet stay a region, also after rounding.
 region.position = {pageIndex: 2, rects: [[330, 359.9996, 450, 380], [300, 320, 450, 359.9996], [300, 300, 400, 320]]};
 assert.equal(pull([400, 320], [400, 500]).length, 2);
