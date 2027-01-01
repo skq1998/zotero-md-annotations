@@ -663,6 +663,8 @@ var ZoteroMarkdownAnnotations = {
                     position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; overflow: hidden; }
                 item-pane-header .title:focus-within > .md-title { display: none; }
                 
+                /* KaTeX marks \\text with a class that the reader uses for its gray quotes. */
+                .preview .katex .text { color: inherit; }
                 .md-typst { overflow-x: auto; margin: 0.3em 0; }
                 pre.md-typst { text-align: center; }
                 .md-typst img { vertical-align: middle; max-width: none; }
