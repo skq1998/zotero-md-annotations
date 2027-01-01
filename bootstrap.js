@@ -664,6 +664,8 @@ var ZoteroMarkdownAnnotations = {
                 item-pane-header .title:focus-within > .md-title { display: none; }
                 .katex { font-family: "Cambria Math", "Latin Modern Math", serif !important; font-size: 1.1em; }
                 
+                /* KaTeX marks \\text with a class that the reader uses for its gray quotes. */
+                .preview .katex .text { color: inherit; }
                 .md-typst { overflow-x: auto; margin: 0.3em 0; }
                 pre.md-typst { text-align: center; }
                 .md-typst img { vertical-align: middle; max-width: none; }
