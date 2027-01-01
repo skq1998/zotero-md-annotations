@@ -212,6 +212,8 @@ LaTeX 规则用于 `$…$` 和 `$$…$$`。Typst 规则用于行内 `typst:` 和
 
 默认规则参考了 Gilles Castel 的[课堂笔记做法](https://castel.dev/post/lecture-notes-1/)和他公开的[规则文件](https://github.com/gillescastel/latex-snippets)，例如 `RR` → `\mathbb{R}`、`inn` → `\in`、`pmat` → 矩阵、`case` → 分段函数、`invs` → `^{-1}`。
 
+默认规则在 [skq-snippet](https://github.com/skq1998/skq-snippet) 里维护，供多个编辑器共用。插件打包时带上固定的一份，不会联网下载。要更新，在那边改好规则后运行 `python3 -B update_rules.py <skq-snippet 目录>`，再运行 `npm test`。
+
 #### 自己写规则 / Write your own rules
 
 在 **设置 → Mathdown** 展开「快捷词规则」。编辑框里只放你自己的规则，默认规则照常生效，可以在「查看默认规则」里查阅。写法与 [UltiSnips](https://github.com/SirVer/ultisnips) 相同，现成的规则可以直接粘贴：
@@ -251,6 +253,8 @@ re:([a-z])check \check{[[0]]}
 点击「保存规则」后立即生效，保存前可以点「放弃修改」。「恢复默认」清空你自己的规则。每种语言最多 512 条规则，其中正则最多 64 条。设置仅存于本机，不通过 Zotero 或 WebDAV 同步。
 
 The defaults include many shortcuts from Gilles Castel's [lecture notes setup](https://castel.dev/post/lecture-notes-1/) and his published [snippets](https://github.com/gillescastel/latex-snippets), such as `RR`, `inn`, `pmat`, `case` and `invs`.
+
+The defaults are maintained in [skq-snippet](https://github.com/skq1998/skq-snippet), which several editors share. The add-on bundles a fixed copy and never downloads rules. To update it, run `python3 -B update_rules.py <skq-snippet folder>`, then `npm test`.
 
 To add your own, open **Settings → Mathdown → Snippet rules**. Write only your own rules there. The defaults stay active underneath, and **Show default rules** lists them. The format is that of [UltiSnips](https://github.com/SirVer/ultisnips), so you can paste existing snippets:
 

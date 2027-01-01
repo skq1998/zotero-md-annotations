@@ -24,7 +24,7 @@ with TemporaryDirectory() as folder, ZipFile(xpi) as package:
         if path.is_file() and package.read(path.relative_to(root).as_posix()) != path.read_bytes():
             sys.exit(f"Stale package entry for {path.name}. Rebuild the XPI.")
     package.extractall(folder)
-    for file in ("bootstrap.js", "lib/latex-suite.js", "lib/snippets/preferences.js", "lib/note-window.js"):
+    for file in ("bootstrap.js", "lib/default-rules.js", "lib/latex-suite.js", "lib/snippets/preferences.js", "lib/note-window.js"):
         check("node", "--check", Path(folder) / file)
     for test in sorted(tests.glob("*.mjs")):
         check("node", test)

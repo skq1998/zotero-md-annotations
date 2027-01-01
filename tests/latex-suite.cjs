@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const context = {};
-vm.runInNewContext(fs.readFileSync(path.join(process.argv[2], 'lib/latex-suite.js'), 'utf8'), context);
+for (const file of ['default-rules.js', 'latex-suite.js'])
+    vm.runInNewContext(fs.readFileSync(path.join(process.argv[2], 'lib', file), 'utf8'), context);
 const { match, configure, compile, builtins } = context.LatexSuite;
 assert.equal(match('$$\nx', 'a'), undefined);
 assert.equal(match('$$\nx@', 'a').text, '\\alpha ');

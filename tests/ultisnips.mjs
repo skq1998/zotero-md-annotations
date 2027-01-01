@@ -9,7 +9,7 @@ import {EditorView, keymap} from '@codemirror/view';
 import {completion, ContextIndex, snippetFields, withCompletionHistory} from '../editor/snippets.js';
 
 const scope = {};
-runInNewContext(readFileSync('lib/latex-suite.js', 'utf8'), scope);
+for (const file of ['default-rules.js', 'latex-suite.js']) runInNewContext(readFileSync('lib/' + file, 'utf8'), scope);
 const suite = scope.LatexSuite;
 const {compile, customize, match, readSettings, reference, defaultRules, builtins} = suite;
 const plain = value => JSON.parse(JSON.stringify(value));

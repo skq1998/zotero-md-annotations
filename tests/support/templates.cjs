@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const read = file => fs.readFileSync(path.join(process.argv[2] || path.join(__dirname, '../..'), file), 'utf8');
 const scope = {};
-vm.runInNewContext(read('lib/latex-suite.js'), scope);
+for (const file of ['default-rules.js', 'latex-suite.js']) vm.runInNewContext(read('lib/' + file), scope);
 const {LatexSuite} = scope;
 const prefSource = read('lib/snippets/preferences.js');
 const examples = vm.runInNewContext('(' + /const examples = (\{[\s\S]*?\n    \});/.exec(prefSource)[1] + ')');
@@ -18,15 +18,19 @@ const withExamples = type => [LatexSuite.defaultRules[type], ...examples[type].m
 function samples(type) {
     const source = withExamples(type);
     LatexSuite.configure(type === 'latex' ? source : undefined, type === 'typst' ? source : undefined);
-    const start = type === 'latex' ? '$' : '\x60typst: ';
+    const inline = type === 'latex' ? '$' : '\x60typst: ', lineStart = new Set();
     const items = new Map(LatexSuite.compile(source).rules);
-    for (const {trigger, regex, block, auto} of LatexSuite.compile(source).items)
-        if (block && !regex) items.set(trigger + (auto ? '' : '\t'), null);
+    for (const {trigger, regex, block, auto, where} of LatexSuite.compile(source).items) {
+        if (!block || regex) continue;
+        items.set(trigger + (auto ? '' : '\t'), null);
+        if (where === 'b') lineStart.add(trigger);
+    }
     for (const [, expansion] of examples[type]) items.set(keys(expansion), items.get(keys(expansion)) || null);
     for (const trigger of ['3rt', 'par2', 'par\t', 'asts']) items.set(trigger, null);
     const output = new Map();
     for (const [trigger, template] of items) {
         if (trigger === 'asts' && type === 'typst') continue;
+        const start = lineStart.has(trigger) ? '$$\n' : inline;
         let text = start, edit;
         for (const char of trigger) {
             edit = LatexSuite.match(text, char === '\t' ? '' : char);
