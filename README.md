@@ -58,7 +58,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 用指针工具选中后可以继续调整：
 
 - 虚线框四边的方形手柄调整整体范围。
-- 开头和结尾的圆形手柄切出首行、末行的缺口，拖动时左右位置连续跟随鼠标，松手后对齐到附近的文字边缘，优先词边，也能停在词中的字母上。矩形的圆形手柄在左上角和右下角，把它拖回角上即可去掉缺口。
+- 开头和结尾的圆形手柄切出首行、末行的缺口，拖动时上下左右都连续跟随鼠标，靠近一行中间时会停在这一行，松手后滑到附近的行和文字边缘，优先词边，也能停在词中的字母上。矩形的圆形手柄在左上角和右下角，把它拖回角上即可去掉缺口。
 
 其他说明：
 
@@ -71,7 +71,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 
 调整高亮范围时，空的原文保持为空，手写了公式的原文也不会被重新抓取的文字覆盖。
 
-To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles, or drag the round handles to cut the first and last line. Hold Alt to select text as usual.
+To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles, or drag the round handles to cut the first and last line. The ends follow the pointer and settle on the nearest line and word when released. Hold Alt to select text as usual.
 
 ### 高亮原文中的公式
 
