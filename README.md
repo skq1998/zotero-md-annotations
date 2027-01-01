@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.3.2-beta.1 · Zotero 11.x only
+## v1.3.2 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -425,7 +425,7 @@ Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. 
 
 ## Changelog / 更新日志
 
-### v1.3.2-beta.1
+### v1.3.2
 
 - 区域高亮的方块调整外框，圆点只调整框内的首尾缺口。单行高亮隐藏圆点。
 - 松手时默认吸附到文字。按住 Ctrl（macOS 用 ⌘）松手可保留自由定位。
