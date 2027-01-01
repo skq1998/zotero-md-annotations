@@ -208,19 +208,82 @@ Math completion is off by default. In a Markdown annotation, click **√x** in t
 
 Tab 优先跳到下一个占位符。没有后续占位符时，可以从紧邻的右括号、`\right)`、`\rangle` 等结束符以及公式末尾跳出。输入分式、求和、积分或根号时，配对的圆括号和方括号会自动加上 `\left`、`\right`，也可以最后才补右括号。已有尺寸标记的括号不重复处理。
 
-LaTeX 规则用于 `$…$` 和 `$$…$$`。Typst 规则用于行内 `typst:` 和 Typst 代码块中的数学区。两种语言都可输入希腊字母、偏导、积分和量子态。输入触发词最后一个字符时展开。
+LaTeX 规则用于 `$…$` 和 `$$…$$`。Typst 规则用于行内 `typst:` 和 Typst 代码块中的数学区。两种语言都可输入希腊字母、偏导、积分和量子态。
 
-在 **设置 → Mathdown** 展开「快捷词规则」，可编辑两组规则。标题旁会显示使用默认规则、已自定义或尚未保存。每行写触发词、空格和替换内容。用 `$0` 标记起点，按 Tab 依次跳到 `$1`、`$2`。例如：
+默认规则参考了 Gilles Castel 的[课堂笔记做法](https://castel.dev/post/lecture-notes-1/)和他公开的[规则文件](https://github.com/gillescastel/latex-snippets)，例如 `RR` → `\mathbb{R}`、`inn` → `\in`、`pmat` → 矩阵、`case` → 分段函数、`invs` → `^{-1}`。
+
+#### 自己写规则 / Write your own rules
+
+在 **设置 → Mathdown** 展开「快捷词规则」。编辑框里只放你自己的规则，默认规则照常生效，可以在「查看默认规则」里查阅。写法与 [UltiSnips](https://github.com/SirVer/ultisnips) 相同，现成的规则可以直接粘贴：
 
 ```text
-ff \frac{$0}{$1}$2
-ket \lvert $0\rangle$1
-parn \frac{\partial^{${0:n}} ${1:y}}{\partial ${2:x}^{$0}}$3
+# 注释
+context "math()"
+snippet mat "matrix" wA
+\begin{pmatrix} $1 \end{pmatrix}$0
+endsnippet
 ```
 
-同编号占位符共享内容。上例的 `${0:n}` 默认选中 n，输入的新阶数同步写入分母的 `$0`。Tab 离开后停止联动。点击「保存规则」后立即生效。每组规则分别显示状态。保存前可以点「放弃修改」回到上次保存的内容。要重置某组规则，先点「填入默认规则」，再保存。「常用例子」中的规则可以直接加入草稿。设置仅存于本机，不通过 Zotero 或 WebDAV 同步。不会执行用户脚本。
+| 写法 | 含义 |
+| --- | --- |
+| `A` | 打完就展开。不写则按 Tab 展开 |
+| `i` / `w` / `b` | 前面可以紧挨字母 / 前面不能是字母或数字 / 只在行首。都不写则前面必须是空格或开头 |
+| `r` | 触发词是正则，写在引号里。`` `!p snip.rv = match.group(1)` `` 代表第一个括号里的内容 |
+| `context "math()"` | 下一条规则只在公式里生效。不写则正文里也生效 |
+| `priority 10` | 后面的规则同时匹配时，数字大的优先。相同时较长的触发词优先 |
+| `$1`、`$2`、`$0` | 按 Tab 依次到达的位置，`$0` 是最后一处 |
+| `${1:n}` | 带默认值的位置。其他 `$1` 跟着它一起改 |
+| `${VISUAL}` | 选中文字后直接输入触发词，原来选中的文字放到这里 |
+| `clearsnippets sum` | 关掉默认规则 `sum`。后面不写触发词则关掉全部默认规则 |
 
-以 `re:` 为开头的触发词可使用受限正则表达式。例如 `re:([a-z])check \check{[[0]]}` 会把公式里的 `xcheck` 替换为 `\check{x}`。`[[0]]` 对应第一个捕获组。每组规则最多 512 条，其中正则最多 32 条。
+替换内容可以有多行。在 `$…$` 里会自动合成一行，避免公式断开。替换内容里的 `\\`、`\{`、`\$` 分别表示 `\`、`{`、`$`，所以要输出 `\{` 请写 `\\{`。
+
+简单的规则可以写成一行：触发词、空格、替换内容。它只在公式里生效，打完就展开。注意这种写法里 Tab 从 `$0` 开始，编号最大的是最后一处：
+
+```text
+ff \dfrac{$0}{$1}$2
+parn \frac{\partial^{${0:n}} ${1:y}}{\partial ${2:x}^{$0}}$3
+re:([a-z])check \check{[[0]]}
+```
+
+同名的规则会替换默认规则。规则里的代码不会运行：含 Python、shell、文本变换或过于复杂的正则的规则会被跳过，保存时列出行号。1.2.1 及更早版本保存的规则会自动转换，只留下你改过的部分。
+
+点击「保存规则」后立即生效，保存前可以点「放弃修改」。「恢复默认」清空你自己的规则。每种语言最多 512 条规则，其中正则最多 64 条。设置仅存于本机，不通过 Zotero 或 WebDAV 同步。
+
+The defaults include many shortcuts from Gilles Castel's [lecture notes setup](https://castel.dev/post/lecture-notes-1/) and his published [snippets](https://github.com/gillescastel/latex-snippets), such as `RR`, `inn`, `pmat`, `case` and `invs`.
+
+To add your own, open **Settings → Mathdown → Snippet rules**. Write only your own rules there. The defaults stay active underneath, and **Show default rules** lists them. The format is that of [UltiSnips](https://github.com/SirVer/ultisnips), so you can paste existing snippets:
+
+```text
+# A comment
+context "math()"
+snippet mat "matrix" wA
+\begin{pmatrix} $1 \end{pmatrix}$0
+endsnippet
+```
+
+| Syntax | Meaning |
+| --- | --- |
+| `A` | Expands as soon as it is typed. Without it, press Tab |
+| `i` / `w` / `b` | May follow a letter directly / may not follow a letter or digit / only at the start of a line. With none of these, a space or the start must come before it |
+| `r` | The trigger is a pattern in quotes. `` `!p snip.rv = match.group(1)` `` stands for the text in the first parentheses |
+| `context "math()"` | The next rule works only in math. Without it, the rule also works in text |
+| `priority 10` | Applies to the rules that follow. The higher number wins, then the longer trigger |
+| `$1`, `$2`, `$0` | Places Tab visits in order. `$0` is the last one |
+| `${1:n}` | A place with default text. Every other `$1` changes with it |
+| `${VISUAL}` | Select text and type the trigger. The selected text goes here |
+| `clearsnippets sum` | Turns off the default rule `sum`. Without a trigger, turns off all defaults |
+
+An expansion may span several lines. Inside `$…$` they are joined into one, which keeps the formula intact. In an expansion, `\\`, `\{` and `\$` stand for `\`, `{` and `$`, so write `\\{` to get `\{`.
+
+A simple rule fits on one line: trigger, space, expansion. It works in math and expands at once. In this short form Tab starts at `$0`, and the highest number comes last:
+
+```text
+ff \dfrac{$0}{$1}$2
+re:([a-z])check \check{[[0]]}
+```
+
+A rule with the same trigger replaces the default. Code in a rule never runs. Rules that need Python, shell commands, text transformations or complex patterns are skipped, and their line numbers are shown when you save. Rules saved by version 1.2.1 or earlier are converted automatically, keeping only your changes. Each language allows up to 512 rules, 64 of them patterns. Rules stay on this device and are not synced.
 
 ### 调度与缓存
 
