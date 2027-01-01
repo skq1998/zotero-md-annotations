@@ -127,7 +127,7 @@ console.log('On-demand reference reflects active options and custom rules withou
 const {readSettings, matchYen} = context.LatexSuite;
 for (const raw of ['null', '[]', 'broken', '{"latex":3}', '{"typst":false}', '{"options":null}',
     '{"options":{"subscript":"false"}}']) assert.throws(() => readSettings(raw));
-assert.equal(readSettings('{"latex":"","options":{"entry":false}}').latex, '');
+assert.equal(readSettings('{"version":2,"latex":"","options":{"entry":false}}').latex, '');
 const disabled = {entry:false, subscript:false, accents:false, sizing:false, fraction:false, tabout:false};
 configure(undefined, undefined, disabled);
 for (const [prefix, key, after] of [['m','k'], ['d','m'], ['$x','1'], ['$xha','t'], ['$a','/'],

@@ -984,7 +984,7 @@ var ZoteroMarkdownAnnotations = {
                 const scope = {};
                 Services.scriptloader.loadSubScript(rootURI + 'lib/latex-suite.js', scope);
                 const rules = scope.LatexSuite.readSettings(Services.prefs.getStringPref(completionPref + 'rules', '{}'));
-                scope.LatexSuite.configure(rules.latex, rules.typst, rules.options);
+                scope.LatexSuite.customize(rules);
                 return scope.LatexSuite;
             }
             function completionRules() {

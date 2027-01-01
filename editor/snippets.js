@@ -4,6 +4,7 @@ import {ChangeSet, EditorState, Prec, StateEffect, StateField, Transaction} from
 
 function mapField(field, changes, waiting = false) {
     return {
+        ...(field.nested && {nested: true}),
         // Adjacent empty fields start at the same offset. Inserted text
         // belongs only to the active one. Later fields move past it.
         anchor: changes.mapPos(field.anchor, waiting ? 1 : -1), head: changes.mapPos(field.head, 1),
@@ -12,8 +13,14 @@ function mapField(field, changes, waiting = false) {
         }))
     };
 }
+// A field inside another one disappears when the user replaces the outer text.
+function replaced({anchor, head, nested}, changes) {
+    let gone = false;
+    if (nested) changes.iterChangedRanges((from, to) => { gone ||= from < to && from <= anchor && to >= head; });
+    return gone;
+}
 const mapQueue = (points, changes) => changes.empty ? points :
-    points.map((p, i) => mapField(p, changes, i > 0));
+    points.filter((p, i) => !i || !replaced(p, changes)).map((p, i) => mapField(p, changes, i > 0));
 const placeholders = StateEffect.define({
     map: mapQueue
 });
@@ -58,6 +65,24 @@ const session = StateField.define({
         const cursor = tr.newSelection.main;
         if (cursor.from < mapped[0].anchor || cursor.to > mapped[0].head) return empty;
         return mapped;
+    }
+});
+
+// Typing over a selection keeps its text for a rule that wraps it, as long as
+// the trigger is typed in one go.
+const wrapped = StateField.define({
+    create: () => null,
+    update(value, tr) {
+        if (!tr.docChanged) return tr.selection ? null : value;
+        if (!tr.isUserEvent('input.type') || tr.isUserEvent('input.type.compose')) return null;
+        const before = tr.startState.selection.main, {main} = tr.newSelection;
+        let typed = 0, edits = 0;
+        tr.changes.iterChanges((from, to, start, end, text) => { edits++; typed = text.length; });
+        if (edits !== 1 || typed !== 1 || !main.empty) return null;
+        if (before.empty) return value && main.head === before.head + 1 ? value : null;
+        // Typing over the default text of a field just replaces it.
+        if (before.to - before.from > 4096 || tr.startState.field(session).length) return null;
+        return {from: before.from, text: tr.startState.sliceDoc(before.from, before.to)};
     }
 });
 
@@ -211,7 +236,7 @@ const committedInput = suite => ViewPlugin.fromClass(class {
 
 export function completion(suite) {
     if (!suite) return [];
-    return [session, mirror, replay, contextIndex, committedInput(suite), Prec.high(keymap.of([
+    return [session, wrapped, mirror, replay, contextIndex, committedInput(suite), Prec.high(keymap.of([
         {key: 'Tab', run: view => complete(view, '', suite)}
     ])), EditorView.inputHandler.of((view, from, to, text, insert) => {
         const {main} = view.state.selection;
@@ -242,7 +267,7 @@ function groupStops(stops, base) {
         const existing = ids.get(stop.id);
         if (existing) existing.mirrors.push(point);
         else {
-            const field = {...point, mirrors: []};
+            const field = {...point, ...(stop.nested && {nested: true}), mirrors: []};
             groups.push(field);
             if (stop.id !== undefined) ids.set(stop.id, field);
         }
@@ -255,19 +280,22 @@ function complete(view, key, suite, insert) {
     if (state.readOnly || view.composing || view.compositionStarted || state.selection.ranges.length !== 1) return false;
     const pending = state.field(session);
     const {from: start, to} = selection;
-    if (!key && pending.length > 1 && !(selection.empty &&
-        /(?:^|[^a-zA-Z\\])par$/.test(state.sliceDoc(Math.max(0, to - 4), to)))) {
+    // Tab first expands a trigger, then visits the next field.
+    const jump = () => {
+        if (key || pending.length < 2) return false;
         const next = pending.slice(1);
         view.dispatch({selection: next[0], effects: placeholders.of(next), scrollIntoView: true});
         return true;
-    }
-    if (!selection.empty && key !== '/') return false;
+    };
     const line = state.doc.lineAt(start);
-    if (to > line.to) return false;
+    if (!selection.empty && key !== '/' || to > line.to) return jump();
     const prior = view.plugin(contextIndex).before(state.doc, line, suite);
     const before = line.text.slice(0, start - line.from);
     const after = state.sliceDoc(to, to + 256);
-    const edit = suite.match(before, key, after, state.sliceDoc(start, to), prior);
+    const over = state.field(wrapped);
+    const visual = over && {at: over.from - line.from, text: over.text};
+    const edit = suite.match(before, key, after, state.sliceDoc(start, to), prior, visual);
+    if (!edit?.expand && jump()) return true;
     if (!edit) return false;
     const typed = insert?.();
     if (typed && (!typed.isUserEvent('input.type') || typed.isUserEvent('input.type.compose'))) return false;
