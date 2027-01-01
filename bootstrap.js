@@ -2539,8 +2539,9 @@ function connectTitles(rootURI) {
         const box = new Cu.Sandbox(Services.scriptSecurityManager.createNullPrincipal({}), {wantXrays: false});
         box.self = box.window = box;
         Services.scriptloader.loadSubScript(rootURI + 'lib/katex.min.js', box);
+        Services.scriptloader.loadSubScript(rootURI + 'lib/physics.js', box);
         Cu.evalInSandbox(`function draw(tex) {
-            try { return katex.renderToString(tex, {throwOnError: true, strict: false, output: 'html', errorColor: 'inherit'}); } catch (e) { return ''; }
+            try { return katex.renderToString(physicsToTex(tex), {throwOnError: true, strict: false, output: 'html', errorColor: 'inherit'}); } catch (e) { return ''; }
         }`, box);
         return box;
     };
