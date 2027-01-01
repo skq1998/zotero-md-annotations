@@ -330,10 +330,28 @@ The offline CodeMirror bundle and dependency licenses are included. Run `npm ci`
 
 - 批注保留你输入的源码。加入 Zotero 笔记时，这些命令会改写为标准 LaTeX，因为笔记不认识它们。
 - KaTeX 已有的命令不变：`\div` 仍是除号，散度用 `\divg`；`\braket{a|b}`、`\bra`、`\ket`、`\sin` 等照旧。
-- 公式中用 `\newcommand` 或 `\def` 自己定义的同名命令优先。
+- 你自己定义的同名命令优先。
 - 暂不支持 `\imat`、`\dmat`、`\xmat` 等自动生成矩阵的命令。Typst 公式请使用下面的 `physica` 包。
 
 Common commands of the LaTeX package physics work in dollar-delimited math and item titles without loading a package. They are rewritten as standard LaTeX when an annotation is added to a Zotero note. Commands that KaTeX already has keep their meaning, so `\div` is still the division sign and `\divg` is the divergence.
+
+## 自定义 LaTeX 命令 / Custom LaTeX commands
+
+在「设置 → Mathdown → 自定义 LaTeX 命令」中写下自己的命令，所有批注和条目标题的 LaTeX 公式都可以使用。可以从 `.tex` 文件中复制定义，保存后已打开的批注会立即更新。
+
+```latex
+\newcommand{\Hil}{\mathcal{H}}
+\newcommand{\avg}[1]{\left\langle #1 \right\rangle}
+\renewcommand{\vec}[1]{\boldsymbol{#1}}
+\DeclareMathOperator{\Var}{Var}
+```
+
+- 支持 `\newcommand`、`\renewcommand`、`\providecommand`（可带参数和一个默认值）、`\def`、`\let` 和 `\DeclareMathOperator`。用 `%` 写注释。其他内容会提示行号，不会保存。
+- 公式内部自己写的 `\newcommand` 只在这条公式中有效，并优先于设置中的同名命令。
+- 加入 Zotero 笔记时会展开为标准 LaTeX，停用插件后仍能显示。已有笔记不会随定义改变。
+- 定义仅保存在本机。在没有这些定义的设备上，批注中的自定义命令会显示为错误，请把定义一并复制过去。
+
+Define your own commands under Settings → Mathdown → Custom LaTeX commands and use them in LaTeX formulas in all annotations and item titles. You can paste definitions from a `.tex` file. They are stored on this device only and expanded to standard LaTeX when an annotation is added to a Zotero note.
 
 ## Typst 公式与包 / Typst and packages
 

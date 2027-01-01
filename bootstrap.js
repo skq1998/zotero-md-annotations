@@ -916,13 +916,36 @@ var ZoteroMarkdownAnnotations = {
             const parallel = win.navigator.hardwareConcurrency >= 6 ? 2 : 1;
             const markdown = renderPool(win,
                 Array.from({ length: parallel }, () => workerSlot(win, 'markdown-worker.js')),
-                async (slot, text) => {
-                    const { html, error } = await slot.request(text);
+                async (slot, source) => {
+                    const text = source.slice(source.indexOf('\0') + 1);
+                    const { html, error } = await slot.request(text === source ? text : {text, macros});
                     if (error) throw new Error(error);
                     return html;
                 }, 1024 * 1024, wake);
             const typst = renderPool(win, [workerSlot(win, 'typst/worker.js')],
                 (slot, text, alive) => compileTypst(slot, text, win, alive), 2 * 1024 * 1024, wake);
+
+            // The number tells results for earlier commands apart in the cache.
+            let macros = mathMacros(), macrosRevision = 0;
+            const drawn = new WeakMap();
+            function updateMacros() {
+                macros = mathMacros();
+                macrosRevision++;
+                const docs = new Set(documents.keys());
+                for (const {host, editor} of live.values()) {
+                    docs.add(host.ownerDocument);
+                    editor.forgetFormulas();
+                }
+                const stale = new Set();
+                for (const doc of docs) {
+                    for (let node of doc.querySelectorAll('.katex, .katex-error')) {
+                        while (node && !drawn.has(node)) node = node.parentElement;
+                        if (node) stale.add(node);
+                    }
+                }
+                for (const element of stale) renderInto(element, ...drawn.get(element));
+                detachTitles?.redraw();
+            }
 
             const revisions = new WeakMap();
             function renderInto(element, text, owner, explicit = false, finish) {
@@ -931,12 +954,13 @@ var ZoteroMarkdownAnnotations = {
                 const preview = needsPreview(text);
                 element.textContent = text;
                 if (!preview) return;
+                drawn.set(element, [text, owner, explicit]);
                 const priority = () => {
                     if (!element.isConnected || revisions.get(owner) !== revision) return -1;
                     if (pending.has(owner) || urgent.has(owner)) return Infinity;
                     return priorityFor(owner, explicit);
                 };
-                markdown.submit(text, priority, (html, error) => {
+                markdown.submit(macros && text.includes('\\') ? macrosRevision + '\0' + text : text, priority, (html, error) => {
                     if (error) { element.textContent = text; element.title = error; finish?.('formulaError'); return; }
                     if (html.includes('class="katex')) ensureFonts(element.ownerDocument);
                     // Markdown-it ends paragraphs with a newline. CodeMirror preserves
@@ -2424,9 +2448,11 @@ var ZoteroMarkdownAnnotations = {
             watch(win.document);
             Services.prefs.addObserver(completionPref, updateCompletion);
             Services.prefs.addObserver(inputPref, updateInputMethod);
+            Services.prefs.addObserver(macrosPref, updateMacros);
             this.windows.set(win, { dispose() {
                 Services.prefs.removeObserver(completionPref, updateCompletion);
                 Services.prefs.removeObserver(inputPref, updateInputMethod);
+                Services.prefs.removeObserver(macrosPref, updateMacros);
                 disposed = true;
                 for (const detach of titleViews.values()) detach();
                 titleViews.clear();
@@ -2526,6 +2552,10 @@ const notePictureStyle = {
         else service.unregisterSheet(uri, type);
     }
 };
+// The user's own LaTeX commands. Previews, titles and notes expand them.
+const macrosPref = 'extensions.zotero.mdAnnotations.macros';
+const mathMacros = () => Services.prefs.getStringPref(macrosPref, '');
+
 // Titles come from outside, so KaTeX runs without privileges here as well.
 let titleMath;
 function connectTitles(rootURI) {
@@ -2539,13 +2569,13 @@ function connectTitles(rootURI) {
         box.self = box.window = box;
         Services.scriptloader.loadSubScript(rootURI + 'lib/katex.min.js', box);
         Services.scriptloader.loadSubScript(rootURI + 'lib/physics.js', box);
-        Cu.evalInSandbox(`function draw(tex) {
-            try { return katex.renderToString(physicsToTex(tex), {throwOnError: true, strict: false, output: 'html', errorColor: 'inherit'}); } catch (e) { return ''; }
+        Cu.evalInSandbox(`function draw(tex, macros) {
+            try { return katex.renderToString(physicsToTex(tex, macros), {throwOnError: true, strict: false, output: 'html', errorColor: 'inherit'}); } catch (e) { return ''; }
         }`, box);
         return box;
     };
-    const {release} = scope.installTitleMath(Zotero.Utilities.Internal, {
-        toHTML: tex => String((sandbox ||= load()).draw(tex)),
+    const {release, forget} = scope.installTitleMath(Zotero.Utilities.Internal, {
+        toHTML: tex => String((sandbox ||= load()).draw(tex, mathMacros())),
         parseHTML: html => new DOMParser().parseFromString(html, 'text/html'),
         ready(doc) {
             // Other windows, such as the citation dialog, have no styles for formulas.
@@ -2565,11 +2595,16 @@ function connectTitles(rootURI) {
     titleMath = {release, refreshTabs, attach(win, prepare) {
         prepared.set(win.document, prepare);
         const detach = scope.installHeaderMath(win, Zotero.Utilities.Internal, onError);
-        return () => {
+        return Object.assign(() => {
             prepared.delete(win.document);
             detach();
             refreshTabs(win);
-        };
+        }, {redraw() {
+            forget();
+            refreshTabs(win);
+            detach.redraw?.();
+            win.ZoteroPane?.itemsView?.tree?.invalidate();
+        }});
     }};
 }
 
@@ -2587,7 +2622,7 @@ function connectNotes(rootURI) {
         return sandbox;
     };
     releaseNotes = scope.installNoteMath(Zotero.EditorInstanceUtilities, Zotero.EditorInstance.prototype, {
-        convert: (text, images = {}) => String((converter ||= load()).noteHTML(text, JSON.stringify(images))),
+        convert: (text, images = {}) => String((converter ||= load()).noteHTML(text, JSON.stringify(images), mathMacros())),
         typstIn: text => JSON.parse((converter ||= load()).noteTypst(text)),
         draw: notePainter.draw,
         markdownOn: scope.markdownOn,
@@ -2606,7 +2641,7 @@ function startup(data, reason) {
     Zotero.PreferencePanes.register({
         pluginID: data.id, id: 'mathdown-completion', label: 'Mathdown',
         src: 'lib/snippets/preferences.xhtml',
-        scripts: ['lib/strings.js', 'lib/default-rules.js', 'lib/latex-suite.js', 'lib/snippets/preferences.js']
+        scripts: ['lib/strings.js', 'lib/default-rules.js', 'lib/latex-suite.js', 'lib/physics.js', 'lib/snippets/preferences.js']
     }).catch(error => logToFile('Mathdown preferences: ' + error));
     Zotero.Reader.registerEventListener('createColorContextMenu', addFreeHighlightItem, data.id);
     connectNotes(data.rootURI);

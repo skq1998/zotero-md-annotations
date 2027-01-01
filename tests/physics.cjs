@@ -5,7 +5,7 @@ const path = require('node:path');
 const root = process.argv[2] || path.join(__dirname, '..');
 const scope = vm.createContext({});
 for (const file of ['katex.min.js', 'physics.js']) vm.runInContext(fs.readFileSync(path.join(root, 'lib', file), 'utf8'), scope);
-const {katex, physicsToTex} = scope;
+const {katex, physicsToTex, readMacros} = scope;
 const draw = tex => katex.renderToString(tex, {throwOnError: true, strict: false, output: 'html'});
 const plain = tex => physicsToTex(tex).replace(/\s+/g, '');
 
@@ -85,6 +85,65 @@ const names = [...source.matchAll(/\badd\('([^']+)'/g)].flatMap(m => m[1].split(
 assert.ok(names.length > 60);
 for (const name of names) assert.throws(() => draw(`\\${name}{a}{b}{c}`), /Undefined control sequence/, name);
 
+// The user's own commands.
+const own = String.raw`% notation
+\newcommand{\Hil}{\mathcal{H}}
+\newcommand\avg[1]{\left\langle #1\right\rangle} % mean
+\newcommand*{\pow}[2][2]{#2^{#1}}
+\renewcommand{\vec}[1]{\mathbf#1}
+\def\pair#1#2{(#1,#2)}
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\let\oldphi\phi
+\renewcommand{\phi}{\varphi}
+\newcommand{\energy}{\ensuremath{\avg{\dv{H}{t}}}\xspace}
+\newcommand{\eps}{e}
+\renewcommand{\abs}[1]{|#1|}`;
+const mine = tex => physicsToTex(tex, own).replace(/ /g, '');
+assert.deepEqual([...readMacros(own).macros.keys()], ['Hil', 'avg', 'pow', 'vec', 'pair', 'Var', 'argmax', 'oldphi', 'phi', 'energy', 'eps', 'abs']);
+for (const [source, expected] of Object.entries({
+    '\\psi\\in\\Hil': '\\psi\\in\\mathcal{H}',
+    '\\avg{x^2}': '\\left\\langle x^2\\right\\rangle',
+    '\\pow{x}+\\pow[3]{y}': 'x^{2}+y^{3}',
+    '\\pair\\psi x': '(\\psi,x)',
+    '\\Var(x)': '\\operatorname{Var}(x)',
+    '\\argmax_x': '\\operatorname*{arg\\,max}_x',
+    '\\phi\\oldphi': '\\varphi\\phi',
+    '\\energy': '{\\left\\langle\\frac{\\mathrm{d}H}{\\mathrm{d}t}\\right\\rangle}',
+    '\\abs{x}': '|x|',
+    // A command can be a whole argument.
+    '\\hat\\Hil': '\\hat{\\mathcal{H}}',
+    '\\frac\\Hil\\Hil': '\\frac{\\mathcal{H}}{\\mathcal{H}}',
+    '\\frac{\\Hil}\\eps': '\\frac{\\mathcal{H}}{e}',
+    '\\sqrt[3]\\Hil': '\\sqrt[3]{\\mathcal{H}}',
+    'x^\\Hil_\\eps': 'x^{\\mathcal{H}}_{e}',
+    '\\avg': '\\avg',
+    '\\newcommand{\\Hil}{h}\\Hil': '\\newcommand{\\Hil}{h}\\Hil'
+})) {
+    assert.equal(mine(source), expected.replace(/ /g, ''), source);
+    if (source !== '\\avg') draw(physicsToTex(source, own));
+}
+// Commands do not run into the letters around them.
+assert.equal(physicsToTex('\\vec a', own), '\\mathbf a');
+assert.equal(physicsToTex('\\alpha\\eps', own), '\\alpha e');
+assert.equal(physicsToTex('\\Hil'), '\\Hil');
+for (const [text, line, reason] of [
+    ['\\newcommand{\\a}{x}\n\n\\usepackage{physics}', 3, /^无法识别/],
+    ['hello', 1, /^无法识别/],
+    ['\\newcommand{\\a1}{x}', 1, /^命令名/],
+    ['\\newcommand{\\begin}{x}', 1, /不能改写/],
+    ['% ok\n\\newcommand{\\a}{x', 2, /配对/],
+    ['\\newcommand{\\a}', 1, /缺少/],
+    ['\\newcommand{\\a}[1]{#2}', 1, /参数编号/]
+]) {
+    const result = readMacros(text);
+    assert.equal(result.line, line, text);
+    assert.match(result.reason, reason);
+}
+// Definitions that never end leave the formula as it is.
+for (const text of ['\\newcommand{\\a}{\\a}', '\\newcommand{\\a}{\\b\\b}\\newcommand{\\b}{\\a\\a}', '\\newcommand{\\a}{x\\a}'])
+    assert.equal(physicsToTex('\\a+1', text), '\\a+1');
+
 // Formulas in titles come from outside. Nesting cannot make them grow without end.
 const start = performance.now();
 for (const tex of ['\\ip{'.repeat(800) + 'x' + '}'.repeat(800), '\\qty('.repeat(20000), '\\abs{'.repeat(20000) + '}'.repeat(20000)])
@@ -102,4 +161,9 @@ worker.onmessage({data: '$\\dv{f}{x}$\n\n$$\\qty(\\dd{x})$$'});
 assert.doesNotMatch(html, /katex-error|#cc0000/);
 ['tex2typst.min.js', 'note-html.js'].forEach(load);
 assert.equal(worker.noteHTML('$\\dv{f}{x}$').trim(), '<p><span class="math">$\\frac{\\mathrm{d}f}{\\mathrm{d}x}$</span></p>');
-console.log('Physics commands passed');
+worker.onmessage({data: {text: '$\\Hil$', macros: own}});
+assert.match(html, /mathcal/);
+worker.onmessage({data: '$\\Hil$'});
+assert.doesNotMatch(html, /mathcal/);
+assert.equal(worker.noteHTML('$\\Hil$', '{}', own).trim(), '<p><span class="math">$\\mathcal{H}$</span></p>');
+console.log('Physics and custom commands passed');
