@@ -20,7 +20,7 @@ class Manager {
 }
 const manager = new Manager();
 const releaseText = ui.guardTypedText(manager, access);
-for (const [text, expected] of [['', ''], ['typed $x^2$', 'typed $x^2$'], ['captured', 'again']]) {
+for (const [text, expected] of [['', ''], ['typed $x^2$', 'typed $x^2$'], ['\\$x\\$', '\\$x\\$'], ['captured', 'again']]) {
     manager.items.set('A', {id: 'A', type: 'highlight', text});
     manager.updateAnnotations([{id: 'A', text: 'again', position: {}, sortIndex: '1'}]);
     assert.equal(manager.items.get('A').text, expected);
@@ -87,6 +87,8 @@ assert.deepEqual(plain(ui.flowRects(page, [101, 166], [119, 134])).map(r => [r[0
 {
     const text = ui.textRows([200, 188, 176, 164, 152, 140].flatMap((y, i) =>
         line(glyphs(['aaaa bbbb cccc dddd eeee', 'aaaa bbbb cccc dddd eeee', 'aaaa bbbb cccc'][i % 3], 100, y))));
+    assert.equal(ui.columnLines(text, text[0]), ui.columnLines(text, text[0]));
+    assert.notEqual(ui.columnLines(text, text[0]), ui.columnLines(text, text[1]));
     const glide = (from, to) => plain(ui.glideRects(text, from, to));
     const span = (rects, y) => rects.filter(r => r[1] < y && y <= r[3]).map(r => [r[0], r[2]])[0] || [0, 0];
     const change = (a, b) => {
@@ -294,6 +296,17 @@ assert.deepEqual(pull([340, 320], [320, 390]), [[327, 320, 450, 380], [327, 300,
     time = 130; nextFrame();
     assert.deepEqual(shape(), region.position.rects);
     assert.equal(frames.filter(Boolean).length, 0);
+    const savedPosition = plain(region.position);
+    win.matchMedia = () => ({matches: true});
+    region.position = {pageIndex: 2, rects: [[90, 60, 190, 112]]};
+    view.action = actionOf(region, [190, 60]);
+    listeners.pointermove({at: [140, 81]});
+    nextFrame();
+    listeners.pointerup({at: [140, 81]});
+    assert.deepEqual(plain(view.action.position), savedPosition);
+    region.position = savedPosition;
+    assert.equal(frames.filter(Boolean).length, 0);
+    view.action = null;
 }
 
 // It is painted as one element with its corners cut out, and has six handles.
