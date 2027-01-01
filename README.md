@@ -315,6 +315,26 @@ The offline CodeMirror bundle and dependency licenses are included. Run `npm ci`
 - **KaTeX 数学公式支持**：支持 `$$ ... $$` 的 LaTeX 渲染，独创内存字体加载机制，完美绕过 Zotero 严格的 CSP 安全限制。
 - **自适应缩放同步**：内置智能的 `ResizeObserver` 雷达，打破 Zotero 官方底层的 CSS 尺寸死锁，让预览框可以像原生源码框一样自由缩放并撑开外框。
 
+## physics 常用命令 / physics commands
+
+`$…$`、`$$…$$` 和条目标题中的 LaTeX 公式可以直接使用 [physics](https://ctan.org/pkg/physics) 宏包的常用命令，写法与它和 [physics-patch](https://ctan.org/pkg/physics-patch) 相同，无需加载宏包。
+
+| 类别 | 命令 |
+| --- | --- |
+| 微分、导数 | `\dd{x}`、`\dv{f}{x}`、`\dv[2]{f}{x}`、`\pdv{f}{x}{y}`、`\fdv{F}{g}`、`\var{F}` |
+| 括号 | `\qty(…)`、`\qty[…]`、`\qty{…}`、`\abs{x}`、`\norm{x}`、`\eval{x}_0^1`、`\order{x^2}`、`\comm{A}{B}`、`\acomm{A}{B}`、`\pb{A}{B}` |
+| 狄拉克符号 | `\braket{a}{b}`、`\ip{a}{b}`、`\ketbra{a}{b}`、`\dyad{a}`、`\ev{A}{\psi}`、`\mel{n}{A}{m}` |
+| 矢量 | `\vb{a}`、`\va{a}`、`\vu{a}`、`\vdot`、`\cross`、`\grad`、`\divg`、`\curl`、`\laplacian` |
+| 矩阵、算符 | `\mqty(a&b\\c&d)`、`\pmqty{…}`、`\bmqty{…}`、`\mdet{…}`、`\smqty(…)`、`\tr`、`\Tr`、`\rank`、`\Res`、`\pv` |
+| 文字 | `\qq{if}`、`\qif`、`\qand`、`\qfor` 等 |
+
+- 批注保留你输入的源码。加入 Zotero 笔记时，这些命令会改写为标准 LaTeX，因为笔记不认识它们。
+- KaTeX 已有的命令不变：`\div` 仍是除号，散度用 `\divg`；`\braket{a|b}`、`\bra`、`\ket`、`\sin` 等照旧。
+- 公式中用 `\newcommand` 或 `\def` 自己定义的同名命令优先。
+- 暂不支持 `\imat`、`\dmat`、`\xmat` 等自动生成矩阵的命令。Typst 公式请使用下面的 `physica` 包。
+
+Common commands of the LaTeX package physics work in dollar-delimited math and item titles without loading a package. They are rewritten as standard LaTeX when an annotation is added to a Zotero note. Commands that KaTeX already has keep their meaning, so `\div` is still the division sign and `\divg` is the divergence.
+
 ## Typst 公式与包 / Typst and packages
 
 在同一条批注中，原有的 `$...$`、`$$...$$` 仍交给 KaTeX。行内 Typst 使用带反引号的 `` `typst: alpha^2 + beta^2` ``，无需再写美元符号。多行代码块使用完整的 Typst 语法，每块独立编译。
