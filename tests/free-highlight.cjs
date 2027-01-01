@@ -83,13 +83,12 @@ const page = ui.textRows([
 ]);
 assert.deepEqual(plain(ui.flowRects(page, [101, 166], [119, 134])).map(r => [r[0], r[2]]), [[100, 110], [150, 175], [100, 120]]);
 
-// While an end is dragged, a small move of the pointer changes the shape a little.
+// While a handle is dragged, a small move of the pointer changes the shape a little.
 {
     const text = ui.textRows([200, 188, 176, 164, 152, 140].flatMap((y, i) =>
         line(glyphs(['aaaa bbbb cccc dddd eeee', 'aaaa bbbb cccc dddd eeee', 'aaaa bbbb cccc'][i % 3], 100, y))));
     assert.equal(ui.columnLines(text, text[0]), ui.columnLines(text, text[0]));
     assert.notEqual(ui.columnLines(text, text[0]), ui.columnLines(text, text[1]));
-    const glide = (from, to) => plain(ui.glideRects(text, from, to));
     const span = (rects, y) => rects.filter(r => r[1] < y && y <= r[3]).map(r => [r[0], r[2]])[0] || [0, 0];
     const change = (a, b) => {
         let area = 0;
@@ -99,32 +98,63 @@ assert.deepEqual(plain(ui.flowRects(page, [101, 166], [119, 134])).map(r => [r[0
         }
         return area;
     };
-    const lowest = rects => Math.min(...rects.map(r => r[1])), highest = rects => Math.max(...rects.map(r => r[3]));
-    for (const [from, x, first, last] of [[[101, 202], 140, 186, 130], [[101, 202], 99, 186, 130], [[218, 154], 130, 170, 215]]) {
-        const sign = Math.sign(last - first);
-        let before = glide(from, [x, first]);
-        for (let y = first; sign * (last - y) > 0; y += sign * 0.25) {
-            const now = glide(from, [x, y]);
-            assert.ok(now.length && now.every(r => r[2] > r[0] && r[3] > r[1]), JSON.stringify([y, now]));
-            assert.ok(ui.regionOf(now), 'not a region at ' + y + ' ' + JSON.stringify(now));
-            assert.ok(change(before, now) < 130, 'jump of ' + change(before, now) + ' at ' + y);
+    const box = region => [region.left, region.bottom, region.right, region.top];
+    const whole = plain(ui.regionOf(plain(ui.solidRects(ui.flowRects(text, [126, 202], [144.9, 142])))));
+    assert.deepEqual(box(whole), [100, 137.6, 220, 207.6]);
+    const drag = (region, handle, to, dragging, free) => plain(ui.moveRegion(region, handle, to, text, dragging, free));
+    for (const [handle, from, to] of [['end', [145, 150], [145, 230]], ['end', [80, 170], [260, 170]], ['start', [125, 196], [125, 100]],
+        ['start', [80, 180], [260, 180]], ['bottom', [160, 120], [160, 215]], ['top', [160, 215], [160, 130]], ['left', [80, 0], [230, 0]]]) {
+        let before = plain(ui.regionRects(drag(whole, handle, from, true)));
+        for (let t = 0; t <= 1; t += 0.002) {
+            const region = drag(whole, handle, from.map((v, i) => v + (to[i] - v) * t), true), now = plain(ui.regionRects(region));
+            assert.ok(now.length && now.every(r => r[2] > r[0] && r[3] > r[1]), handle + JSON.stringify(now));
+            assert.ok(change(before, now) < 130, handle + ' jumps by ' + change(before, now));
+            // Circles never change the box.
+            if (['start', 'end'].includes(handle)) assert.deepEqual(box(region), box(whole));
             before = now;
         }
+        // What is saved can be edited again.
+        for (let t = 0; t <= 1; t += 0.05) {
+            const region = drag(whole, handle, from.map((v, i) => v + (to[i] - v) * t)), now = plain(ui.regionRects(region));
+            assert.ok(ui.regionOf(now), handle + JSON.stringify(now));
+            if (['start', 'end'].includes(handle)) assert.deepEqual(box(region), box(whole));
+        }
     }
-    // It moves between the lines, and rests on the shape that will be saved.
-    const saved = y => plain(ui.solidRects(ui.flowRects(text, [101, 202], [144.9, y])));
-    assert.deepEqual(glide([101, 202], [145, 178.6]), saved(178.6));
-    assert.deepEqual(glide([101, 202], [145, 179.8]), saved(178.6));
-    const half = lowest(glide([101, 202], [145, 172.6]));
-    assert.ok(half < lowest(saved(178.6)) - 4 && half > lowest(saved(166.6)) + 4);
-    assert.ok(highest(glide([218, 154], [130, 172.6])) > highest(glide([218, 154], [130, 166.6])) + 4);
-    // On the line that is held, it is a single rectangle. Headings of formulas have none.
-    assert.equal(glide([101, 202], [145, 203]).length, 1);
-    assert.equal(ui.glideRects(formula, [121, 185], [140, 172]), null);
-    // A free cut follows the pointer and falls between lines when it is released.
-    const box = {left: 100, bottom: 148, right: 220, top: 208, start: null, end: null};
-    assert.deepEqual(plain(ui.moveRegion(box, 'end', [150, 171], text, true).end), [150, 171]);
-    assert.notEqual(ui.moveRegion(box, 'end', [150, 171], text).end[1], 171);
+    // A released cut falls between lines and at a word, from anywhere on the line.
+    for (const y of [151, 146, 142]) assert.deepEqual(drag(whole, 'end', [143, y]).end, [145, 148.6]);
+    assert.deepEqual(drag(whole, 'end', [143, 163]).end, [145, 160.6]);
+    assert.deepEqual(drag(whole, 'end', [143, 150], true).end, [143, 150]);
+    // Back in its corner, the cut is gone. One line stays below the start.
+    assert.equal(drag(whole, 'end', [300, 142]).end, null);
+    // At the lower side it still cuts the last line, also when it starts in the corner.
+    assert.deepEqual(drag(whole, 'end', [145, 100]).end, [145, 148.6]);
+    for (const free of [false, true]) {
+        assert.deepEqual(drag({...whole, end: null}, 'end', [207, 137.6], true, free).end, [207, 148.6]);
+        assert.deepEqual(drag({...whole, start: null}, 'start', [113, 207.6], true, free).start, [113, 196.6]);
+    }
+    assert.deepEqual(drag({...whole, end: null}, 'end', [143, 137.6]).end, [145, 148.6]);
+    // With Ctrl, every handle stays where it is released.
+    for (const dragging of [false, true]) {
+        assert.deepEqual(drag(whole, 'end', [143.3, 151.2], dragging, true).end, [143.3, 151.2]);
+        assert.deepEqual(drag(whole, 'end', [143.3, 143], dragging, true).end, [143.3, 143]);
+        assert.deepEqual(drag(whole, 'start', [122.2, 199], dragging, true).start, [122.2, 199]);
+        for (const [handle, to] of [['left', [98, 0]], ['right', [221.5, 0]], ['top', [0, 209.3]], ['bottom', [0, 136.1]]])
+            assert.equal(drag(whole, handle, to, dragging, true)[handle], to.find(Boolean));
+    }
+    assert.deepEqual(box(drag(whole, 'end', [500, 20], false, true)), box(whole));
+    assert.deepEqual(drag({...whole, end: null}, 'start', [126, 139]).start, [125, 148.6]);
+    // The lower side settles at a line and takes the cut along.
+    const shorter = drag(whole, 'bottom', [160, 152]);
+    assert.deepEqual([shorter.bottom, shorter.start, shorter.end[1]], [149.6, whole.start, 160.6]);
+    assert.deepEqual(box(drag(whole, 'bottom', [160, 200])), [125, 197.6, 220, 207.6]);
+    assert.equal(drag(whole, 'top', [160, 172]).start[1], 160.6);
+    // The sides settle at the column. A single line settles at words and has no circles.
+    assert.equal(drag({...whole, left: 90}, 'left', [97, 0]).left, 100);
+    const one = {left: 100, bottom: 197.6, right: 220, top: 207.6, start: null, end: null};
+    assert.equal(drag(one, 'right', [143, 0]).right, 145);
+    assert.deepEqual(Object.keys(ui.regionHandles(one, text)), ['left', 'right', 'top', 'bottom']);
+    assert.equal(Object.keys(ui.regionHandles(whole, text)).length, 6);
+    assert.equal(Object.keys(ui.regionHandles(one, [])).length, 6);
 }
 
 const container = {style: {}};
@@ -269,6 +299,21 @@ assert.deepEqual(pull([450, 300], [400, 320]), [[330, 360, 450, 380], [300, 320,
 assert.deepEqual(pull([300, 340], [440, 340]), [[330, 360, 450, 380], [327, 320, 450, 360], [327, 300, 400, 320]]);
 assert.deepEqual(pull([330, 360], [340, 200]), [[340, 320, 450, 380], [327, 300, 400, 320]]);
 assert.deepEqual(pull([340, 320], [320, 390]), [[327, 320, 450, 380], [327, 300, 400, 320]]);
+
+// The key counts when the button is released.
+for (const [held, moved] of [[{ctrlKey: true}, true], [{metaKey: true}, true], [{shiftKey: true}, false], [{}, false]]) {
+    const spot = {...region, position: {pageIndex: 2, rects: [[100, 73.6, 170, 107.6]]}};
+    view.action = actionOf(spot, [170, 73.6]);
+    listeners.pointermove({at: [113, 86], ctrlKey: !moved});
+    listeners.pointerup({at: [113, 86], ...held});
+    assert.equal(view.action.position.rects.at(-1)[2], moved ? 113 : 115);
+    view.action = null;
+}
+// Cuts that meet stay a region, also after rounding.
+region.position = {pageIndex: 2, rects: [[330, 359.9996, 450, 380], [300, 320, 450, 359.9996], [300, 300, 400, 320]]};
+assert.equal(pull([400, 320], [400, 500]).length, 2);
+assert.ok(ui.regionOf(region.position.rects).start && ui.regionOf(region.position.rects).end);
+assert.equal(ui.regionRects({left: 0, bottom: 0, right: 9, top: 9, start: [3, 5.0004], end: [6, 5]}).length, 2);
 
 // A released cut slides to its place. A new drag or unchanged shape doesn't.
 {

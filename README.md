@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.3.1 · Zotero 11.x only
+## v1.3.2 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -57,8 +57,10 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 
 用指针工具选中后可以继续调整：
 
-- 虚线框四边的方形手柄调整整体范围。
-- 开头和结尾的圆形手柄切出首行、末行的缺口，拖动时上下左右都连续跟随鼠标，靠近一行中间时会停在这一行，松手后滑到附近的行和文字边缘，优先词边，也能停在词中的字母上。矩形的圆形手柄在左上角和右下角，把它拖回角上即可去掉缺口。
+- 虚线框四边的方形手柄调整整体范围。拖动上下边时，首行、末行的缺口会跟着移动。松手后对齐附近的行和文字边缘。
+- 开头和结尾的圆形手柄只在框内切出首行、末行的缺口，不会改变或超出虚线框。拖动时跟随鼠标，松手后滑到附近的行间和词边。开头的圆形手柄拖到最左、结尾的拖到最右，即可去掉缺口。
+- 只有一行文字时没有圆形手柄，用左右两边的方形手柄调整开头和结尾。
+- 手柄松手后默认对齐文字。按住 Ctrl（macOS 为 ⌘）松手则不对齐，停在哪里就是哪里。
 
 其他说明：
 
@@ -71,7 +73,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 
 调整高亮范围时，空的原文保持为空，手写了公式的原文也不会被重新抓取的文字覆盖。
 
-To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles, or drag the round handles to cut the first and last line. The ends follow the pointer and settle on the nearest line and word when released. Hold Alt to select text as usual.
+To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles. The round handles cut the first and last line inside that box and never move its sides. All handles follow the pointer and settle on the nearest line and word when released; hold Ctrl (Cmd on macOS) while releasing to leave them exactly where they are. Hold Alt to select text as usual.
 
 ### 高亮原文中的公式
 
@@ -422,6 +424,12 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.3.2
+
+- 区域高亮的方块调整外框，圆点只调整框内的首尾缺口。单行高亮隐藏圆点。
+- 松手时默认吸附到文字。按住 Ctrl（macOS 用 ⌘）松手可保留自由定位。
+- 修复首尾缺口相碰后保存零高度矩形、导致手柄消失的问题。
 
 ### v1.3.1
 
