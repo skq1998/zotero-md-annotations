@@ -3,9 +3,9 @@
     "zotero-md-annotations@zhoas.com": {
       "updates": [
         {
-          "version": "1.3.2",
-          "update_link": "https://raw.githubusercontent.com/skq1998/zotero-md-annotations/release-assets/zotero-md-annotations-release_v1.3.2.xpi",
-          "update_hash": "sha256:bdf1506921abd72d39e855ebf6402826038a65dc265565e2dfd2a6d4caafbc64",
+          "version": "1.3.3",
+          "update_link": "https://raw.githubusercontent.com/skq1998/zotero-md-annotations/release-assets/zotero-md-annotations-release_v1.3.3.xpi",
+          "update_hash": "sha256:6d70014cc3fa6f8531b74e0d8987ea057e4e43d256f728151ea776290f2b1809",
           "applications": {
             "zotero": {
               "strict_min_version": "11.0",
