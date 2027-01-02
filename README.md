@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.3.2 · Zotero 11.x only
+## v1.3.3 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -16,16 +16,17 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 
 界面跟随 Zotero 的语言设置，中文环境显示中文，其他语言显示英文。
 
-The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Annotations use plain text by default. Click M↓ to enable Markdown. Double-click an annotation to open a centered window or click the split icon in its popup to edit beside the PDF.
+The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Annotations use plain text by default. Click M↓ or press Ctrl+M (also on macOS) to enable Markdown. Double-click an annotation to open a centered window or click the split icon in its popup to edit beside the PDF.
 
 ### PDF 弹窗编辑
 
 - 弹窗高度随内容增减，最高 380px，更长的内容在框内滚动，也可以拖右下角放大。弹窗在批注上方时向上增高，不遮住原文。
 - 打开已有批注时显示完整排版，点进正文后才在光标处显示源码。空批注打开即可输入。
+- 在 PDF 中选中一条批注后，按 <kbd>Enter</kbd> 直接进入评论输入，不论弹窗是否已打开。侧栏打开时进入对应卡片。
 - 列表中按 <kbd>Enter</kbd> 续下一项，空项按 <kbd>Enter</kbd> 退一级或结束列表，<kbd>Shift</kbd>+<kbd>Enter</kbd> 只换行，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 调整缩进。即时渲染和源码模式均会跳过代码块中的列表标记。
 - <kbd>Ctrl/Cmd</kbd>+<kbd>B</kbd>、<kbd>I</kbd> 切换加粗、斜体。选中文字后按 `$`、`*` 或反引号，可在两侧加上该符号。
 
-点击批注或展开阅读器侧栏卡片，点标题栏的 **M↓** 启用 Markdown。开启时记录 `#md`，关闭时记录 `#md-off`。开关标签随 Zotero 同步，批注正文保持原样。
+点击批注或展开阅读器侧栏卡片，点标题栏的 **M↓** 启用 Markdown。开启时记录 `#md`，关闭时记录 `#md-off`。写评论时也可以按 <kbd>Ctrl</kbd>+<kbd>M</kbd> 切换（macOS 同样用 Control 键，因为 ⌘M 是最小化窗口），光标留在原来的位置。评论带粗体、斜体等 Zotero 自带格式时，光标放到末尾。开关标签随 Zotero 同步，批注正文保持原样。
 
 从 v1.1.0 升级时，已有 `#md` 的批注会继续渲染。以前依赖默认渲染、没有标签的批注会显示为普通文本，需要时点一次 M↓ 即可恢复排版。
 
@@ -55,7 +56,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 - **从文字上开始**：从一句话的开头拖到结尾，得到一整块颜色，行与行之间没有白缝。首行从起点开始，末行到终点为止，起止位置贴合最近的词边。
 - **从空白处开始**：拖出一个矩形，适合公式、图表和扫描版 PDF。从分式等多层公式上开始时也画矩形。
 
-用指针工具选中后可以继续调整：
+画完立即显示手柄，可以直接调整，不用换成指针工具，也可以接着画下一段。按 Enter 写评论，按 Delete 删除，按 Ctrl/Cmd+Z 撤销，拖动中按 Esc 取消。以后要再调整，点一下高亮即可：
 
 - 虚线框四边的方形手柄调整整体范围。拖动上下边时，首行、末行的缺口会跟着移动。松手后对齐附近的行和文字边缘。
 - 开头和结尾的圆形手柄只在框内切出首行、末行的缺口，不会改变或超出虚线框。拖动时跟随鼠标，松手后滑到附近的行间和词边。开头的圆形手柄拖到最左、结尾的拖到最右，即可去掉缺口。
@@ -73,7 +74,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 
 调整高亮范围时，空的原文保持为空，手写了公式的原文也不会被重新抓取的文字覆盖。
 
-To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles. The round handles cut the first and last line inside that box and never move its sides. All handles follow the pointer and settle on the nearest line and word when released; hold Ctrl (Cmd on macOS) while releasing to leave them exactly where they are. Hold Alt to select text as usual.
+To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Its handles appear at once: resize it, press Enter to write a comment, or go on with the next passage. Later, click the region to select it again. The square handles resize it. The round handles cut the first and last line inside that box and never move its sides. All handles follow the pointer and settle on the nearest line and word when released; hold Ctrl (Cmd on macOS) while releasing to leave them exactly where they are. Hold Alt to select text as usual.
 
 ### 高亮原文中的公式
 
@@ -117,7 +118,7 @@ Annotations with Markdown turned on turn into formatted text and native formulas
 
 点击分栏右上角的 ↗ 可将当前笔记移到独立窗口，点击 × 收起分栏。将 PDF 标签页移动到其他窗口时分栏会收起，可再次点击分栏图标打开。
 
-- 点击分栏或独立窗口右上方的 **M↓** 切换普通文本和 Markdown。图标高亮表示已开启，旁边的「源码」只切换显示方式。切换时会一起保存当前草稿和标签，保留光标与撤销历史，以及 `#md-note` 和其他标签。
+- 点击分栏或独立窗口右上方的 **M↓** 或按 <kbd>Ctrl</kbd>+<kbd>M</kbd> 切换普通文本和 Markdown。图标高亮表示已开启，旁边的「源码」只切换显示方式。切换时会一起保存当前草稿和标签，保留光标与撤销历史，以及 `#md-note` 和其他标签。
 - 关闭 Markdown 时，独立窗口可直接输入并保存普通文本，不启用公式渲染。
 - 独立窗口左上角显示批注页码，顶部细线使用批注颜色，工具栏下方显示高亮原文。点击 **←** 记住当前 PDF 的页内位置并后退到批注，点击 **→** 前进到刚才的阅读位置。可以反复往返，每次后退都重新记录出发位置。跳转后焦点回到独立编辑窗口。每个窗口只在内存中保留最近一次出发位置。
 - 在分栏或独立窗口中修改过的 Markdown 便签会自动添加 `#md-note`，可用它筛选长笔记。只打开不修改不会添加。此标签不控制双击或 Markdown 模式。
@@ -195,12 +196,13 @@ Math completion is off by default. In a Markdown annotation, click **√x** in t
 | `dint`、`oint`、`iint`、`iiint` | 定积分、闭合积分、二重和三重积分 |
 | `@a`、`@b`、`@W` | α、β、Ω |
 | `x12`、`@a2` | 自动生成下标 `x_{12}`、`\alpha_{2}` |
-| `(a+b)/` 或选中 `a+b` 按 `/` | 把已有表达式放入分子，光标进入分母 |
+| `(a+b)/` 或选中 `a+b` 按 `/` | 把已有表达式放入分子，光标进入分母。前面的求和、积分、极限连同上下限留在分式外 |
 | `xhat`、`xbar`、`xvec` | 给前一个变量加帽、横线或箭头，保留已有下标 |
-| `//` 或 `ff` | 分式。按 Tab 从分子跳到分母，再按一次跳出公式模板 |
+| `//` 或 `ff` | 空分式，`a//` 得到 a 后面接一个空分式。按 Tab 从分子跳到分母，再按一次跳出公式模板 |
 | `sq`、`sr`、`cb` | 根号、平方、立方 |
 | `sum`、`int` | 带上下限的求和、积分 |
-| `bra`、`ket`、`brk` | 左矢、右矢、内积 |
+| `bra`、`ket`、`brk` | 左矢、右矢、内积。跳出后可以直接接字母，空格会自动补上 |
+| `hbar`、`adag`、`otimes` | ℏ、a†、⊗。`oplus`、`times`、`approx`、`propto`、`cdot`、`infty` 也可直接打名字 |
 
 在行首、中文或空格后输入 `mk` 或 `dm`，光标进入公式。英文单词、代码及已有公式中不触发。试输入 `mk` → `parn` → `2` → Tab → `f` → Tab → `x` → Tab → Tab。正文中会得到二阶偏导数，最后一次 Tab 回到公式外。
 
@@ -209,6 +211,8 @@ Math completion is off by default. In a Markdown annotation, click **√x** in t
 开启「公式入口」后，用中文输入法也能直接写公式。连打两个 `¥` 变成 `$|$`（`|` 是光标），连打四个变成 `$$|$$`。写完后在末尾再打一个 `¥` 跳出公式。半角 ¥ 和全角 ￥ 都可用。单个 `¥`、代码里的 `¥` 不变，按 Ctrl/Cmd+Z 可以恢复成原来的 `¥¥`。
 
 Tab 优先跳到下一个占位符。没有后续占位符时，可以从紧邻的右括号、`\right)`、`\rangle` 等结束符以及公式末尾跳出。输入分式、求和、积分或根号时，配对的圆括号和方括号会自动加上 `\left`、`\right`，也可以最后才补右括号。已有尺寸标记的括号不重复处理。
+
+上下标里的名称保持原样，例如 `H__` 后打 `int` 得到 `H_{int}`，不会变成积分号。下标里确实需要积分号时，直接写 `\int`。
 
 LaTeX 规则用于 `$…$` 和 `$$…$$`。Typst 规则用于行内 `typst:` 和 Typst 代码块中的数学区。两种语言都可输入希腊字母、偏导、积分和量子态。
 
@@ -424,6 +428,12 @@ Missing versioned `@preview` packages and their active dependencies are fetched 
 Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. Install v0.3.3 or later manually once to switch from the old feed. Keep automatic plugin updates enabled in Zotero.
 
 ## Changelog / 更新日志
+
+### v1.3.3
+
+- 画完区域高亮后可直接调整手柄。选中批注按 Enter 即可写评论，输入法组词期间不会抢走焦点。
+- Ctrl+M 切换 Markdown。普通文本切换时保留光标位置，包括文首和空行。macOS 同样使用 Control+M。
+- 修复公式补全时右定界符与字母粘连、求和后分式范围错误和上下标误展开等问题。新增 hbar、dag、otimes 等快捷词。
 
 ### v1.3.2
 

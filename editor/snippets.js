@@ -25,6 +25,16 @@ const placeholders = StateEffect.define({
     map: mapQueue
 });
 const commandEnd = StateEffect.define();
+// The fraction that the last slash made: where it starts, its caret and the text before.
+// A second slash turns it into an empty one after that text.
+const slashMade = StateEffect.define();
+const slash = StateField.define({
+    create: () => null,
+    update(value, tr) {
+        const made = tr.effects.find(e => e.is(slashMade));
+        return made ? made.value : tr.docChanged || tr.selection ? null : value;
+    }
+});
 // CM normally infers redo positions by mapping the old selection through
 // the replacement. That lands *after* a formula and can invert a selected
 // field on repeated undo/redo. Keep just the offsets, not document text.
@@ -236,7 +246,7 @@ const committedInput = suite => ViewPlugin.fromClass(class {
 
 export function completion(suite) {
     if (!suite) return [];
-    return [session, wrapped, mirror, replay, contextIndex, committedInput(suite), Prec.high(keymap.of([
+    return [session, slash, wrapped, mirror, replay, contextIndex, committedInput(suite), Prec.high(keymap.of([
         {key: 'Tab', run: view => complete(view, '', suite)}
     ])), EditorView.inputHandler.of((view, from, to, text, insert) => {
         const {main} = view.state.selection;
@@ -245,7 +255,7 @@ export function completion(suite) {
         if (text.length !== 1 || from !== main.from || to !== main.to) return false;
         // Keep a completed inline command tight against its closing dollar,
         // but don't turn a following letter into part of the command name.
-        if (/^[A-Za-z]$/.test(text) && main.empty && view.plugin(contextIndex).separateAt === from) {
+        if (/^[A-Za-z]$/.test(text) && main.empty && (view.plugin(contextIndex).separateAt === from || afterDelimiter(view, from, suite))) {
             if (view.composing || view.compositionStarted || view.state.readOnly || view.state.selection.ranges.length !== 1)
                 return false;
             const typed = insert?.();
@@ -257,6 +267,30 @@ export function completion(suite) {
         if (!suite.accepts(text)) return false;
         return complete(view, text, suite, insert);
     })];
+}
+
+// \ranglex is no command. This also holds when the caret was moved here by hand.
+function afterDelimiter(view, at, suite) {
+    const {doc} = view.state, line = doc.lineAt(at), text = line.text.slice(0, at - line.from);
+    return /\\(?:rangle|rvert|rVert|rceil|rfloor|rbrack)$/.test(text) &&
+        suite.mathAt(line.text, text.length, view.plugin(contextIndex).before(doc, line, suite), line.number === doc.lines);
+}
+
+// a// is a followed by an empty fraction. The first slash took a as its numerator.
+function emptyFraction(view, insert) {
+    const {state} = view, made = state.field(slash), pending = state.field(session);
+    const {main} = state.selection;
+    if (!made || !main.empty || made.caret !== main.head || pending[0]?.mirrors.length || state.sliceDoc(made.caret, made.caret + 1) !== '}') return false;
+    const typed = insert?.();
+    if (typed && (!typed.isUserEvent('input.type') || typed.isUserEvent('input.type.compose'))) return false;
+    const text = made.text + '\\frac{}{}';
+    const changes = state.changes({from: made.from, to: made.caret + 1, insert: text});
+    const end = made.from + text.length;
+    const points = [end - 3, end - 1, end].map(at => ({anchor: at, head: at, mirrors: []}));
+    points.push(...mapQueue(pending, changes).slice(2));
+    view.dispatch({changes, selection: {anchor: end - 3}, effects: placeholders.of(points),
+        annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.complete'});
+    return true;
 }
 
 function groupStops(stops, base) {
@@ -278,6 +312,7 @@ function groupStops(stops, base) {
 function complete(view, key, suite, insert) {
     const {state} = view, selection = state.selection.main;
     if (state.readOnly || view.composing || view.compositionStarted || state.selection.ranges.length !== 1) return false;
+    if (key === '/' && emptyFraction(view, insert)) return true;
     const pending = state.field(session);
     const {from: start, to} = selection;
     // Tab first expands a trigger, then visits the next field.
@@ -331,7 +366,8 @@ function complete(view, key, suite, insert) {
     }
     const spec = {changes, selection: points[0] || {anchor: caret},
         annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')], scrollIntoView: true};
-    if (points.length) spec.effects = placeholders.of(points);
+    if (points.length) spec.effects = [placeholders.of(points),
+        ...(edit.slash ? [slashMade.of({from: base, caret: points[0].anchor, text: state.sliceDoc(from, to)})] : [])];
     else if (edit.separate) spec.effects = commandEnd.of(caret);
     if (typed && selection.empty && !edit.extendIndex) {
         // Emit one view update with two history steps: the literal keystroke

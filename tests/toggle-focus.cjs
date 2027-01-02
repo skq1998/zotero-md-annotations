@@ -57,3 +57,58 @@ assert.equal(names(ui.markdownTags([], '<b>a</b>', true)), '#md');
 assert.equal(names(ui.markdownTags([{name: '#md'}], '<b>a</b>', false)), '#md-off');
 // Only function declarations are visible outside of the script that defines them.
 for (const [, name] of source.matchAll(/\bui\.(\w+)\(/g)) assert.equal(typeof ui[name], 'function', name);
+
+// Ctrl+M presses the button of the comment that has the focus.
+let pressed = 0, stopped = 0;
+const choice = {disabled: false, click: () => pressed++};
+const card = {querySelector: () => choice};
+const field = {closest: () => card};
+const keys = {};
+vm.runInNewContext(source.slice(source.indexOf('function markdownKey('), source.indexOf('// Enter on a selected card')), keys);
+const press = (change = {}, target = {closest: () => field}) => keys.markdownKey({
+    key: 'm', ctrlKey: true, target, preventDefault: () => stopped++, stopImmediatePropagation() {}, ...change});
+press();
+assert.deepEqual([pressed, stopped], [1, 1]);
+for (const change of [{ctrlKey: false}, {metaKey: true}, {shiftKey: true}, {altKey: true}, {repeat: true},
+    {isComposing: true}, {keyCode: 229}, {key: 'n'}]) press(change);
+press({}, {closest: () => null}); // The PDF itself
+assert.deepEqual([pressed, stopped], [1, 1]);
+choice.disabled = true;
+press();
+assert.deepEqual([pressed, stopped], [1, 2]);
+
+// The caret keeps its position in the stored text, where a line break is one character.
+const source2 = 'a b\n\nc', kids = [];
+const text = data => ({nodeType: 3, data, length: data.length});
+const br = () => ({nodeType: 1, localName: 'br', parentNode: node});
+const node = {childNodes: kids, contains: () => true};
+kids.push(text('a b'), br(), br(), text('c'));
+const selection = {rangeCount: 1, selectAllChildren() { this.at = 'end'; }, collapseToEnd() {},
+    collapse(part, offset) { this.at = [kids.indexOf(part), offset]; }};
+const fragment = (shown, lines = [...shown].filter(c => c === '\n').length) => ({
+    get textContent() { assert.equal(lines, 0); return shown; },
+    querySelectorAll: () => Array.from({length: lines}, () => ({replaceWith() { lines--; }}))});
+let shown = source2, redrawn;
+node.ownerDocument = {getSelection: () => selection, activeElement: node,
+    createRange: () => ({selectNodeContents() {}, setEnd() {}, cloneContents: () => fragment(shown)}),
+    createTreeWalker: () => { let i = 0; return {nextNode: () => kids[i++]}; },
+    defaultView: {MutationObserver: class { constructor(run) { redrawn = run; } observe() {} disconnect() {} }, setTimeout() {}}};
+keys.disposed = false;
+const placed = offset => { keys.placeCaret(node, source2, offset); return selection.at; };
+assert.deepEqual(placed(0), [0, 0]);
+assert.deepEqual(placed(3), [0, 3]);
+assert.deepEqual(Array.from(placed(4)), [-1, 2]); // Before the second break, in the field itself
+assert.deepEqual(placed(5), [3, 0]);
+assert.equal(placed(undefined), 'end');
+shown = 'a bold'; // Formatting hides tags
+assert.equal(placed(2), 'end');
+shown = source2;
+redrawn();
+assert.deepEqual(selection.at, [0, 2]);
+shown = 'a b\n';
+assert.equal(keys.caretIn(node, source2).offset, 4);
+shown = '';
+assert.equal(keys.caretIn(node, source2)?.offset, 0);
+shown = 'other';
+assert.equal(keys.caretIn(node, source2), undefined);
+console.log('Ctrl+M and the caret position across both editors passed');

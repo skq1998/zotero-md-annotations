@@ -191,7 +191,9 @@ class View {
     _selectedAnnotationIDs = ['A'];
 }
 const view = new View();
-const save = annotation => { saved.push(annotation); return annotation; };
+const save = annotation => { saved.push(annotation); return {...annotation, id: 'N'}; };
+const selections = [];
+view._onSelectAnnotations = (ids, event) => { selections.push([...ids, 'key' in event]); };
 view._onAddAnnotation = save;
 let enabled = false;
 const restore = ui.installFreeHighlight(view, () => enabled, access);
@@ -231,13 +233,17 @@ function draw(from, to) {
 const box = draw([300, 320], [360, 326]);
 assert.equal(container.style.cursor, 'crosshair');
 assert.deepEqual(plain(box), {type: 'underline', color: '#ffd400', pageLabel: 'iii', text: '', position: {pageIndex: 2, rects: [[300, 320, 360, 326]]}});
+// Its handles appear at once, and the focus stays in the page.
+assert.deepEqual(plain(selections), [['N', true]]);
 assert.equal(draw([300, 320], [301, 321]), undefined);
 assert.equal(draw([300, 320], [301, 360]), undefined);
 assert.deepEqual(plain(draw([590, 790], [700, 900]).position.rects[0]), [590, 790, 600, 800]);
 assert.deepEqual(plain(draw([126.5, 102], [113, 78]).position.rects), expected);
 assert.equal(container.style.cursor, 'text');
 // Annotations made in any other way pass unchanged.
+selections.length = 0;
 view._onAddAnnotation({type: 'image'});
+assert.equal(selections.length, 0);
 assert.equal(saved.pop().type, 'image');
 
 // Without captured text, both ends of a marked passage follow the lines again.
@@ -292,6 +298,12 @@ function pull(from, to) {
     return region.position.rects;
 }
 assert.equal(pull([350, 340], [360, 340]), null);
+// With the tool active, the next passage can start closer to a handle.
+for (const [type, near, far] of [['highlight', 404, 406], ['pointer', 406, 408]]) {
+    view._tool.type = type;
+    assert.equal(actionOf(region, [near, 340]).handle, 'right');
+    assert.equal(actionOf(region, [far, 340]), null);
+}
 assert.deepEqual(pull([401, 340], [451, 345]), [[300, 300, 450, 380]]);
 assert.deepEqual(pull([300, 380], [330, 360]), [[330, 360, 450, 380], [300, 300, 450, 360]]);
 assert.deepEqual(pull([450, 300], [400, 320]), [[330, 360, 450, 380], [300, 320, 450, 360], [300, 300, 400, 320]]);
@@ -461,4 +473,41 @@ console.log('Free highlights and typed text passed');
     assert.equal(notes._onUpdateAnnotations, update);
     assert.ok(notes._pages.every(page => !Object.hasOwn(page, '_pushAction')));
     console.log('Notes dragged to other pages passed');
+}
+
+
+// Enter continues in the comment of the selected annotation.
+{
+    const heard = {}, edited = [];
+    let fields = [], timers = [], chosen = ['A'], focused = null, query;
+    const outer = {activeElement: {nodeName: 'IFRAME'}, defaultView: {setTimeout: callback => timers.push(callback)},
+        querySelector: selector => { query = selector; return {querySelectorAll: () => fields}; },
+        getSelection: () => ({selectAllChildren() {}, collapseToEnd() {}})};
+    const view = {_iframeWindow: {addEventListener: (name, f) => { heard[name] = f; }, removeEventListener: name => { delete heard[name]; }},
+        get _selectedAnnotationIDs() { return chosen; }};
+    const undo = ui.installEnterToComment(view, outer, access, field => edited.push(field));
+    const field = (shown, name) => ({name, getClientRects: () => shown ? [1] : [], matches: () => name === 'md', focus() { focused = name; }});
+    const press = event => { focused = null; heard.keydown({key: 'Enter', ...event}); for (const f of timers.splice(0)) f(); return focused; };
+    fields = [field(false, 'hidden'), field(true, 'md')];
+    assert.equal(press(), 'md');
+    assert.ok(query.includes('"A"'));
+    fields = [field(true, 'plain')];
+    assert.equal(press(), 'plain');
+    assert.equal(press({isComposing: true}), null);
+    assert.equal(press({keyCode: 229}), null);
+    assert.equal(press({ctrlKey: true}), null);
+    assert.equal(press({key: 'a'}), null);
+    assert.equal(edited.length, 0);
+    fields = [field(false, 'rendered card')];
+    press();
+    assert.equal(edited.length, 1);
+    fields = [field(true, 'plain')];
+    chosen = ['A', 'B'];
+    assert.equal(press(), null);
+    chosen = ['A'];
+    outer.activeElement = {nodeName: 'DIV'};
+    assert.equal(press(), null);
+    undo();
+    assert.deepEqual(heard, {});
+    console.log('Enter to write a comment passed');
 }
