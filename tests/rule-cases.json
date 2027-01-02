@@ -6,7 +6,8 @@
     ["kii", "k_{i}"], ["Tjj", "T_{j}"], ["iiint", "\\iiint_{} "], ["xup3", "x_{u+3}"], ["xp1", "x_{n+1}"], ["\\limsup2", "\\limsup 2"],
     ["Atp", "A^\\top "], ["Lscr", "\\mathscr{L}"], ["diff\t", "\\frac{\\mathrm{d}y}{\\mathrm{d}x} "], ["iff", "\\iff "],
     ["lrp", "\\left(  \\right) "], ["set", "\\{\\}"], ["case", "\\begin{cases}  \\end{cases}"], ["notin", "\\notin "],
-    ["iid", "\\overset{\\text{i.i.d.}}{\\sim} "], ["range", "i = 1, \\ldots, n"], ["≤", "\\leq "]
+    ["iid", "\\overset{\\text{i.i.d.}}{\\sim} "], ["range", "i = 1, \\ldots, n"], ["≤", "\\leq "],
+    ["hbar", "\\hbar "], ["ihbar", "i\\hbar "], ["xbar", "\\bar{x}"], ["adag", "a^\\dagger "], ["a^dag", "a^\\dagger "], ["adagger", "a^\\dagger "], ["\\dagger", "\\dagger"], ["a otimes b", "a \\otimes  b"], ["infty", "\\infty "], ["inf", "\\inf "], ["cdot", "\\cdot "], ["vdot", "\\dot{v}"], ["a propto b", "a \\propto  b"], ["xopt", "x^{*}"], ["prop\t", "\\propto "], ["times", "\\times "]
   ],
   "typst": [
     ["inn", "in "], ["ff", "frac(, )"], ["3rt", "root(3, )"], ["@a", "alpha "], ["alpha", "alpha"], ["notin", "in.not "],
