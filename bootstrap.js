@@ -1851,7 +1851,7 @@ var ZoteroMarkdownAnnotations = {
                         if (view?._iframeWindow && !drawing.has(view)) {
                             const access = readerAccess(doc.defaultView);
                             const restore = [ui.installFreeHighlight(view, () => Boolean(Zotero.Prefs.get(freeHighlightPref)), access),
-                                ui.installNoteMoves(view, access)];
+                                ui.installNoteMoves(view, access), ui.installEnterToComment(view, doc, access, node => sidebarEditors.get(node)?.())];
                             drawing.set(view, () => restore.forEach(undo => undo()));
                         }
                     }

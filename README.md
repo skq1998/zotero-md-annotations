@@ -22,6 +22,7 @@ The interface follows Zotero's language: Chinese for Chinese locales, English fo
 
 - 弹窗高度随内容增减，最高 380px，更长的内容在框内滚动，也可以拖右下角放大。弹窗在批注上方时向上增高，不遮住原文。
 - 打开已有批注时显示完整排版，点进正文后才在光标处显示源码。空批注打开即可输入。
+- 在 PDF 中选中一条批注后，按 <kbd>Enter</kbd> 直接进入评论输入，不论弹窗是否已打开。侧栏打开时进入对应卡片。
 - 列表中按 <kbd>Enter</kbd> 续下一项，空项按 <kbd>Enter</kbd> 退一级或结束列表，<kbd>Shift</kbd>+<kbd>Enter</kbd> 只换行，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 调整缩进。即时渲染和源码模式均会跳过代码块中的列表标记。
 - <kbd>Ctrl/Cmd</kbd>+<kbd>B</kbd>、<kbd>I</kbd> 切换加粗、斜体。选中文字后按 `$`、`*` 或反引号，可在两侧加上该符号。
 
@@ -55,7 +56,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 - **从文字上开始**：从一句话的开头拖到结尾，得到一整块颜色，行与行之间没有白缝。首行从起点开始，末行到终点为止，起止位置贴合最近的词边。
 - **从空白处开始**：拖出一个矩形，适合公式、图表和扫描版 PDF。从分式等多层公式上开始时也画矩形。
 
-用指针工具选中后可以继续调整：
+画完立即显示手柄，可以直接调整，不用换成指针工具，也可以接着画下一段。按 Enter 写评论，按 Delete 删除，按 Ctrl/Cmd+Z 撤销，拖动中按 Esc 取消。以后要再调整，点一下高亮即可：
 
 - 虚线框四边的方形手柄调整整体范围。拖动上下边时，首行、末行的缺口会跟着移动。松手后对齐附近的行和文字边缘。
 - 开头和结尾的圆形手柄只在框内切出首行、末行的缺口，不会改变或超出虚线框。拖动时跟随鼠标，松手后滑到附近的行间和词边。开头的圆形手柄拖到最左、结尾的拖到最右，即可去掉缺口。
@@ -73,7 +74,7 @@ Zotero 的高亮按选中的文字生成，遇到公式或复杂排版时形状�
 
 调整高亮范围时，空的原文保持为空，手写了公式的原文也不会被重新抓取的文字覆盖。
 
-To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Select the region to resize it with the square handles. The round handles cut the first and last line inside that box and never move its sides. All handles follow the pointer and settle on the nearest line and word when released; hold Ctrl (Cmd on macOS) while releasing to leave them exactly where they are. Hold Alt to select text as usual.
+To highlight without selecting text, pick the highlight tool, open its color menu, check **Highlight a region, without selecting text**, and drag. Starting on text marks one solid block from there to the pointer; starting on empty space draws a rectangle. Its handles appear at once: resize it, press Enter to write a comment, or go on with the next passage. Later, click the region to select it again. The square handles resize it. The round handles cut the first and last line inside that box and never move its sides. All handles follow the pointer and settle on the nearest line and word when released; hold Ctrl (Cmd on macOS) while releasing to leave them exactly where they are. Hold Alt to select text as usual.
 
 ### 高亮原文中的公式
 
