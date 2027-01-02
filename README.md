@@ -8,7 +8,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 >
 > The add-on ID, update address, settings and tags are unchanged, so installed versions update as usual. The package and repository keep their old names.
 
-## v1.3.3-beta.1 · Zotero 11.x only
+## v1.3.3 · Zotero 11.x only
 
 本版仅支持 Zotero 11。批注默认使用普通文本，可逐条启用 Markdown。
 
@@ -429,7 +429,7 @@ Starting with v0.3.3, the Zotero plugin manager handles updates from this fork. 
 
 ## Changelog / 更新日志
 
-### v1.3.3-beta.1
+### v1.3.3
 
 - 画完区域高亮后可直接调整手柄。选中批注按 Enter 即可写评论，输入法组词期间不会抢走焦点。
 - Ctrl+M 切换 Markdown。普通文本切换时保留光标位置，包括文首和空行。macOS 同样使用 Control+M。
