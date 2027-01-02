@@ -70,7 +70,7 @@ const press = (change = {}, target = {closest: () => field}) => keys.markdownKey
 press();
 assert.deepEqual([pressed, stopped], [1, 1]);
 for (const change of [{ctrlKey: false}, {metaKey: true}, {shiftKey: true}, {altKey: true}, {repeat: true},
-    {isComposing: true}, {key: 'n'}]) press(change);
+    {isComposing: true}, {keyCode: 229}, {key: 'n'}]) press(change);
 press({}, {closest: () => null}); // The PDF itself
 assert.deepEqual([pressed, stopped], [1, 1]);
 choice.disabled = true;
@@ -107,6 +107,8 @@ redrawn();
 assert.deepEqual(selection.at, [0, 2]);
 shown = 'a b\n';
 assert.equal(keys.caretIn(node, source2).offset, 4);
+shown = '';
+assert.equal(keys.caretIn(node, source2)?.offset, 0);
 shown = 'other';
 assert.equal(keys.caretIn(node, source2), undefined);
 console.log('Ctrl+M and the caret position across both editors passed');

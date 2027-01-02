@@ -493,6 +493,8 @@ console.log('Free highlights and typed text passed');
     assert.ok(query.includes('"A"'));
     fields = [field(true, 'plain')];
     assert.equal(press(), 'plain');
+    assert.equal(press({isComposing: true}), null);
+    assert.equal(press({keyCode: 229}), null);
     assert.equal(press({ctrlKey: true}), null);
     assert.equal(press({key: 'a'}), null);
     assert.equal(edited.length, 0);

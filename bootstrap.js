@@ -2033,7 +2033,7 @@ var ZoteroMarkdownAnnotations = {
             // so it is the Control key there, too.
             function markdownKey(event) {
                 if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat ||
-                    event.isComposing || event.key.toLowerCase() !== 'm') return;
+                    event.isComposing || event.keyCode === 229 || event.key.toLowerCase() !== 'm') return;
                 const field = event.target.closest?.('.comment');
                 const choice = field?.closest('.annotation-popup, .preview')?.querySelector('.md-choice');
                 if (!choice) return;
@@ -2054,7 +2054,7 @@ var ZoteroMarkdownAnnotations = {
                 range.selectNodeContents(node);
                 range.setEnd(selection.focusNode, selection.focusOffset);
                 const text = plainText(range.cloneContents());
-                return text && source.startsWith(text) ? {text: source, offset: text.length} : undefined;
+                return source.startsWith(text) ? {text: source, offset: text.length} : undefined;
             }
             // The reverse: put the caret of Zotero's field at this position, or at the end.
             function placeCaret(node, source, offset) {
@@ -2092,6 +2092,7 @@ var ZoteroMarkdownAnnotations = {
             // Enter on a selected card edits its comment. Zotero would focus the hidden field.
             const sidebarEditors = new WeakMap();
             function editCard(event) {
+                if (event.isComposing || event.keyCode === 229) return;
                 if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
                 const card = event.target;
                 if (!card.matches?.('.annotation')) return;
