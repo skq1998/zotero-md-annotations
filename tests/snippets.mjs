@@ -258,3 +258,71 @@ assert.ok(cursor().endsWith('+\\alpha |'));
 assert.equal(scanned, 10006);
 suite.advance = advance;
 console.log('10,000-line document reuses lexical scope and invalidates only edited suffixes');
+
+// Everyday sequences: what is typed, and the formula that results.
+for (const [expected, ...keys] of [
+    // Closing delimiters are commands too. A letter must not run into them.
+    ['\\lvert 0\\rangle x|', 'ket', '0', 'Tab', 'x'],
+    ['\\lvert 0\\rangle \\langle 0\\rvert|', 'ket', '0', 'Tab', 'bra', '0', 'Tab'],
+    ['\\langle a\\mid b\\rangle x|', 'brk', 'a', 'Tab', 'b', 'Tab', 'x'],
+    ['\\left\\lVert x\\right\\rVert y|', 'norm', 'x', 'Tab', 'y'],
+    ['\\left\\lceil x\\right\\rceil \\alpha|', 'ceil', 'x', 'Tab', 'alpha'],
+    ['\\lvert 0\\rangle+x|', 'ket', '0', 'Tab', '+x'],
+    ['\\left|x\\right|y|', 'abs', 'x', 'Tab', 'y'],
+    // A fraction does not take the sum before it.
+    ['\\sum_{n}^{N}\\frac{1}{n}|', 'sum', 'n', 'Tab', 'N', 'Tab', '1/', 'n', 'Tab'],
+    ['\\sum_{n=1}^{\\infty}\\frac{1|}{}', 'sum', 'n=1', 'Tab', 'oo', 'Tab', '//', '1'],
+    ['\\int_{0}^{1}\\frac{f(x)}{x}|', 'int', '0', 'Tab', '1', 'Tab', 'f(x)/', 'x', 'Tab'],
+    ['\\sum_{n}^{N}\\frac{a+b}{n|}', 'sum', 'n', 'Tab', 'N', 'Tab', '(a+b)/', 'n'],
+    ['\\int_\\alpha^{b^{2}}\\frac{x}{2|}', '\\int_\\alpha^{b^{2}}x/2'],
+    ['\\sum\\limits_i\\frac{x_i}{2|}', '\\sum\\limits_i', 'x_i/2'],
+    ['\\frac{\\left(\\sum_i x\\right)}{2|}', '\\left(\\sum_i x\\right)/2'],
+    ['\\frac{\\sin(x)}{x|}', '\\sin(x)/x'],
+    // A second slash starts an empty fraction instead.
+    ['a\\frac{b}{c}d|', 'a//', 'b', 'Tab', 'c', 'Tab', 'd'],
+    ['(a+b)\\frac{1}{2}|', '(a+b)//', '1', 'Tab', '2', 'Tab'],
+    ['\\frac{1}{a\\frac{b}{c}}x|', '1/a//', 'b', 'Tab', 'c', 'Tab', 'Tab', 'x'],
+    ['\\frac{a}{b}|', 'a/', 'b', 'Tab'],
+    // Names in scripts stay names.
+    ['H_{int}|', 'H__', 'int', 'Tab'],
+    ['N_{set}|', 'N__', 'set', 'Tab'],
+    ['P_{case}|', 'P__', 'case', 'Tab'],
+    ['x^{opt}|', 'x', 'rd', 'opt', 'Tab'],
+    ['x_{\\max}|', 'x__', 'max', 'Tab'],
+    ['e^{\\int_{|}^{}}', 'e', 'rd', 'int'],
+    // Physics
+    ['i\\hbar \\omega|', 'i', 'hbar', '@w'],
+    ['\\hat{a}^\\dagger\\hat{a}|', 'ahat', 'dag', 'ahat'],
+    ['\\lvert 0\\rangle\\otimes\\lvert 1\\rangle|', 'ket', '0', 'Tab', ' otimes', 'ket', '1', 'Tab'],
+    ['a \\cdot b|', 'a cdot', 'b'],
+    ['\\infty|', 'infty']
+]) {
+    init();
+    type('mk', ...keys);
+    // Spaces between commands have no meaning, except before a letter.
+    const plain = text => text.replace(/ +(?![A-Za-z])/g, '').replace(/([^A-Za-z]) +/g, '$1');
+    assert.equal(plain(cursor()), plain('$' + expected + '$'), keys.join(' '));
+}
+// Undo steps back to the fraction of the first slash, redo returns.
+init();
+type('mk', '(a+b)//');
+assert.equal(cursor(), '$(a+b)\\frac{|}{}$');
+undo(view);
+assert.equal(cursor(), '$\\frac{a+b}{|}$');
+redo(view);
+assert.equal(cursor(), '$(a+b)\\frac{|}{}$');
+// Only right after the first slash, and only in math.
+init();
+type('mk', 'a/b');
+view.dispatch({changes: {from: view.state.selection.main.head - 1, to: view.state.selection.main.head}});
+type('/');
+assert.equal(cursor(), '$\\frac{a}{/|}$');
+for (const text of ['\\rangle', '`\\rangle']) {
+    init(text);
+    type('x');
+    assert.equal(cursor(), text + 'x|');
+}
+init('$\\rangle$', 8);
+type('x');
+assert.equal(cursor(), '$\\rangle x|$');
+console.log('Everyday formulas: delimiters, fractions after operators and names in scripts passed');
