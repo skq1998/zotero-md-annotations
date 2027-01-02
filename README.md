@@ -16,7 +16,7 @@ Markdown, LaTeX and Typst for Zotero annotations, notes and item titles. Formerl
 
 界面跟随 Zotero 的语言设置，中文环境显示中文，其他语言显示英文。
 
-The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Annotations use plain text by default. Click M↓ to enable Markdown. Double-click an annotation to open a centered window or click the split icon in its popup to edit beside the PDF.
+The interface follows Zotero's language: Chinese for Chinese locales, English for all others. Annotations use plain text by default. Click M↓ or press Ctrl+M (also on macOS) to enable Markdown. Double-click an annotation to open a centered window or click the split icon in its popup to edit beside the PDF.
 
 ### PDF 弹窗编辑
 
@@ -26,7 +26,7 @@ The interface follows Zotero's language: Chinese for Chinese locales, English fo
 - 列表中按 <kbd>Enter</kbd> 续下一项，空项按 <kbd>Enter</kbd> 退一级或结束列表，<kbd>Shift</kbd>+<kbd>Enter</kbd> 只换行，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 调整缩进。即时渲染和源码模式均会跳过代码块中的列表标记。
 - <kbd>Ctrl/Cmd</kbd>+<kbd>B</kbd>、<kbd>I</kbd> 切换加粗、斜体。选中文字后按 `$`、`*` 或反引号，可在两侧加上该符号。
 
-点击批注或展开阅读器侧栏卡片，点标题栏的 **M↓** 启用 Markdown。开启时记录 `#md`，关闭时记录 `#md-off`。开关标签随 Zotero 同步，批注正文保持原样。
+点击批注或展开阅读器侧栏卡片，点标题栏的 **M↓** 启用 Markdown。开启时记录 `#md`，关闭时记录 `#md-off`。写评论时也可以按 <kbd>Ctrl</kbd>+<kbd>M</kbd> 切换（macOS 同样用 Control 键，因为 ⌘M 是最小化窗口），光标留在原来的位置。评论带粗体、斜体等 Zotero 自带格式时，光标放到末尾。开关标签随 Zotero 同步，批注正文保持原样。
 
 从 v1.1.0 升级时，已有 `#md` 的批注会继续渲染。以前依赖默认渲染、没有标签的批注会显示为普通文本，需要时点一次 M↓ 即可恢复排版。
 
@@ -118,7 +118,7 @@ Annotations with Markdown turned on turn into formatted text and native formulas
 
 点击分栏右上角的 ↗ 可将当前笔记移到独立窗口，点击 × 收起分栏。将 PDF 标签页移动到其他窗口时分栏会收起，可再次点击分栏图标打开。
 
-- 点击分栏或独立窗口右上方的 **M↓** 切换普通文本和 Markdown。图标高亮表示已开启，旁边的「源码」只切换显示方式。切换时会一起保存当前草稿和标签，保留光标与撤销历史，以及 `#md-note` 和其他标签。
+- 点击分栏或独立窗口右上方的 **M↓** 或按 <kbd>Ctrl</kbd>+<kbd>M</kbd> 切换普通文本和 Markdown。图标高亮表示已开启，旁边的「源码」只切换显示方式。切换时会一起保存当前草稿和标签，保留光标与撤销历史，以及 `#md-note` 和其他标签。
 - 关闭 Markdown 时，独立窗口可直接输入并保存普通文本，不启用公式渲染。
 - 独立窗口左上角显示批注页码，顶部细线使用批注颜色，工具栏下方显示高亮原文。点击 **←** 记住当前 PDF 的页内位置并后退到批注，点击 **→** 前进到刚才的阅读位置。可以反复往返，每次后退都重新记录出发位置。跳转后焦点回到独立编辑窗口。每个窗口只在内存中保留最近一次出发位置。
 - 在分栏或独立窗口中修改过的 Markdown 便签会自动添加 `#md-note`，可用它筛选长笔记。只打开不修改不会添加。此标签不控制双击或 Markdown 模式。

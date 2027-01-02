@@ -1598,6 +1598,7 @@ var ZoteroMarkdownAnnotations = {
                 const outer = main ? null : frame.docShell?.chromeEventHandler;
                 outer?.addEventListener('keydown', editorTab, true);
                 if (!main) doc.addEventListener('keydown', editCard, true);
+                if (!main) doc.addEventListener('keydown', markdownKey, true);
                 const state = { sources, intersection, tab, scrolling: false, popups: new Map() };
                 doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
                 doc.addEventListener('visibilitychange', wake);
@@ -1655,6 +1656,7 @@ var ZoteroMarkdownAnnotations = {
                     frame.removeEventListener('keydown', protectDelete, true);
                     outer?.removeEventListener('keydown', editorTab, true);
                     doc.removeEventListener('keydown', editCard, true);
+                    doc.removeEventListener('keydown', markdownKey, true);
                     for (const detach of state.popups.values()) detach();
                     intersection.disconnect();
                     resize.disconnect();
@@ -2027,6 +2029,66 @@ var ZoteroMarkdownAnnotations = {
                     }
                 }
             }
+            // Ctrl+M switches Markdown while writing. Command+M minimizes the window on macOS,
+            // so it is the Control key there, too.
+            function markdownKey(event) {
+                if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat ||
+                    event.isComposing || event.key.toLowerCase() !== 'm') return;
+                const field = event.target.closest?.('.comment');
+                const choice = field?.closest('.annotation-popup, .preview')?.querySelector('.md-choice');
+                if (!choice) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (!choice.disabled) choice.click();
+            }
+            function plainText(nodes) {
+                nodes.querySelectorAll('br').forEach(line => line.replaceWith('\n'));
+                return nodes.textContent;
+            }
+            // The caret of Zotero's own field as a position in the stored text. Nothing if
+            // the field shows formatting, as its text differs from the source then.
+            function caretIn(node, source) {
+                const selection = node.ownerDocument.getSelection();
+                if (!selection?.rangeCount || !node.contains(selection.focusNode)) return;
+                const range = node.ownerDocument.createRange();
+                range.selectNodeContents(node);
+                range.setEnd(selection.focusNode, selection.focusOffset);
+                const text = plainText(range.cloneContents());
+                return text && source.startsWith(text) ? {text: source, offset: text.length} : undefined;
+            }
+            // The reverse: put the caret of Zotero's field at this position, or at the end.
+            function placeCaret(node, source, offset) {
+                const doc = node.ownerDocument, selection = doc.getSelection();
+                const place = () => {
+                    selection.selectAllChildren(node);
+                    selection.collapseToEnd();
+                    const range = doc.createRange();
+                    range.selectNodeContents(node);
+                    if (!(offset >= 0) || plainText(range.cloneContents()) !== source) return;
+                    let left = offset;
+                    const walker = doc.createTreeWalker(node, 5 /* elements and text */);
+                    for (let part = walker.nextNode(); part; part = walker.nextNode()) {
+                        if (part.nodeType === 3) {
+                            if (left <= part.length) return selection.collapse(part, left);
+                            left -= part.length;
+                        } else if (part.localName === 'br') {
+                            if (!left) return selection.collapse(part.parentNode, [...part.parentNode.childNodes].indexOf(part));
+                            left--;
+                        }
+                    }
+                };
+                place();
+                // Zotero redraws the field after a change and restores the caret by the old text.
+                const frame = doc.defaultView;
+                const redrawn = new frame.MutationObserver(() => {
+                    redrawn.disconnect();
+                    const range = doc.createRange();
+                    range.selectNodeContents(node);
+                    if (!disposed && doc.activeElement === node && plainText(range.cloneContents()) === source) place();
+                });
+                redrawn.observe(node, {childList: true, characterData: true, subtree: true});
+                frame.setTimeout(() => redrawn.disconnect(), 500);
+            }
             // Enter on a selected card edits its comment. Zotero would focus the hidden field.
             const sidebarEditors = new WeakMap();
             function editCard(event) {
@@ -2068,16 +2130,19 @@ var ZoteroMarkdownAnnotations = {
                 const choice = bar.firstElementChild;
                 choice.setAttribute('aria-pressed', String(enabled));
                 choice.disabled = !card || !node.id || node.getAttribute('contenteditable') === 'false' || card.classList.contains('read-only');
-                choice.title = tr(choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown');
+                choice.title = tr(choice.disabled ? '只读批注' : enabled ? '切换到原生文本' : '启用 Markdown') +
+                    (choice.disabled ? '' : ' (Ctrl+M)');
+                // Keep the caret at the same character in the other editor.
+                const comment = toggled === undefined ? '' : noteContext(node)?.annotation?.comment || '';
+                const caret = toggled && caretIn(node, comment);
                 if (inPopup) noteButton(node, bar, !choice.disabled);
                 if (!enabled) {
+                    const offset = live.get(node)?.editor.caret();
                     restoreText(node, bar);
                     if (toggled === false) {
                         // Without focus, Backspace would reach the reader and delete the annotation.
                         node.focus({ preventScroll: true });
-                        const selection = viewWin.getSelection();
-                        selection.selectAllChildren(node);
-                        selection.collapseToEnd();
+                        placeCaret(node, comment, offset);
                     }
                     return;
                 }
@@ -2116,7 +2181,7 @@ var ZoteroMarkdownAnnotations = {
                         fitSource(node);
                     });
                     bar.appendChild(mode);
-                    if (focus) state.editor.focus({});
+                    if (focus) state.editor.focus(caret || {});
                     return;
                 }
 
@@ -2372,12 +2437,12 @@ var ZoteroMarkdownAnnotations = {
                         }
                         let starting = false;
                         // The same editor as in the popup. Leaving it brings the preview back.
-                        function editSidebar(event) {
+                        function editSidebar(event, caret = {}) {
                             if (node.getAttribute('contenteditable') !== 'true' || starting ||
                                 !node.closest('.expandable-editor.expanded') || choice.disabled) return;
                             // Do not open a second writer over a draft in the same PDF's split pane.
                             if (focusSplitEditor(node)) return;
-                            const hint = event ? caretHint(renderedDiv, event) : {};
+                            const hint = event ? caretHint(renderedDiv, event) : caret;
                             if (!live.has(node)) {
                                 if (renderedDiv.style.height) node.style.height = renderedDiv.style.height;
                                 renderedDiv.style.display = 'none';
@@ -2421,7 +2486,7 @@ var ZoteroMarkdownAnnotations = {
                                 !getNodeRawText(node).trim()) editSidebar();
                         }, 0));
                         sidebarEditors.set(node, () => { if (renderedDiv.isConnected) editSidebar(); });
-                        if (toggled) editSidebar();
+                        if (toggled) editSidebar(null, caret);
                         renderedDiv.addEventListener('click', event => {
                             // Let Zotero select collapsed cards and handle multi-select gestures.
                             if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey ||
